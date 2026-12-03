@@ -1,0 +1,899 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+@use "ct-card.scss";
+@use "page.scss";
+@use "global-variables" as *;
+@use "unmanaged.scss";
+
+/* Layout: page header, top-level tabs, then cards. */
+
+// The page section is a flex column; its gap spaces the header and the cards
+#app .quadlet-page {
+    padding: var(--pf-t--global--spacer--lg);
+    gap: var(--pf-t--global--spacer--md);
+
+    @media (max-width: 768px) {
+        padding: var(--pf-t--global--spacer--md) var(--pf-t--global--spacer--sm);
+    }
+}
+
+.quadlet-crumbs {
+    margin-block-end: var(--pf-t--global--spacer--sm);
+}
+
+.quadlet-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--pf-t--global--spacer--md);
+}
+
+// Title takes the row; the actions wrap under it when they don't fit beside it
+.quadlet-title-block {
+    flex: 1 1 16rem;
+    min-inline-size: 0;
+}
+
+.quadlet-title {
+    margin: 0;
+    font-family: var(--pf-t--global--font--family--heading);
+    font-size: var(--pf-t--global--font--size--2xl);
+    font-weight: var(--pf-t--global--font--weight--body--default);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.quadlet-title-meta {
+    margin-block-start: var(--pf-t--global--spacer--xs);
+    color: var(--pf-t--global--text--color--subtle);
+    font-size: var(--pf-t--global--font--size--sm);
+}
+
+.quadlet-title-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--sm);
+}
+
+#app .pf-v6-c-card.quadlet-card {
+    @extend .ct-card;
+
+    margin: 0;
+}
+
+#app .quadlet-card .quadlet-card-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--sm);
+    margin: 0;
+    font-family: var(--pf-t--global--font--family--heading);
+    font-size: var(--pf-t--global--font--size--lg);
+    font-weight: var(--pf-t--global--font--weight--body--default);
+}
+
+.quadlet-card-tabs {
+    padding-inline: var(--pf-t--global--spacer--md);
+
+    + .pf-v6-c-card__body {
+        padding-block-start: var(--pf-t--global--spacer--md);
+    }
+}
+
+#app .quadlet-section-title,
+.pf-v6-c-modal-box h3.quadlet-section-title {
+    margin: 0;
+    font-size: var(--pf-t--global--font--size--md);
+    font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+
+/* ---------- text helpers ---------- */
+
+.quadlet-mono {
+    font-family: var(--pf-t--global--font--family--mono);
+    font-size: var(--pf-t--global--font--size--sm);
+}
+
+.quadlet-subtle {
+    color: var(--pf-t--global--text--color--subtle);
+}
+
+.quadlet-small {
+    font-size: var(--pf-t--global--font--size--sm);
+}
+
+.quadlet-danger-text {
+    color: var(--pf-t--global--text--color--status--danger--default);
+}
+
+.quadlet-type {
+    color: var(--pf-t--global--text--color--subtle);
+}
+
+.quadlet-ver {
+    color: var(--pf-t--global--text--color--subtle);
+}
+
+.quadlet-spacer {
+    flex: 1;
+}
+
+.quadlet-ext-icon {
+    font-size: 0.75em;
+}
+
+/* ---------- status dots ---------- */
+
+.quadlet-dot {
+    display: inline-block;
+    flex: none;
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: 50%;
+    background: var(--pf-t--global--icon--color--disabled);
+
+    &.dot-running, &.dot-exited {
+        background: var(--pf-t--global--icon--color--status--success--default);
+    }
+
+    &.dot-failed, &.dot-not-generated {
+        background: var(--pf-t--global--icon--color--status--danger--default);
+    }
+
+    &.dot-starting, &.dot-masked {
+        background: var(--pf-t--global--icon--color--status--warning--default);
+    }
+}
+
+/* ---------- checks, host notices ---------- */
+
+// A fix button sits beside its check, not under it
+.quadlet-checks > li > .pf-v6-c-button {
+    flex: none;
+}
+
+
+.quadlet-attention {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--pf-t--global--spacer--sm);
+        padding-block: var(--pf-t--global--spacer--sm);
+        border-block-start: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+
+        &:first-child {
+            border-block-start: none;
+            padding-block-start: 0;
+        }
+    }
+}
+
+.quadlet-att-icon {
+    flex: none;
+    margin-block-start: 3px;
+
+    &.danger { color: var(--pf-t--global--icon--color--status--danger--default); }
+    &.warning { color: var(--pf-t--global--icon--color--status--warning--default); }
+    &.info { color: var(--pf-t--global--icon--color--status--info--default); }
+    &.update { color: var(--pf-t--global--icon--color--brand--default); }
+}
+
+.quadlet-att-text {
+    flex: 1;
+    min-inline-size: 0;
+}
+
+.quadlet-att-title {
+    font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+
+.quadlet-att-detail {
+    color: var(--pf-t--global--text--color--subtle);
+    font-size: var(--pf-t--global--font--size--sm);
+    overflow-wrap: anywhere;
+}
+
+/* ---------- stack list ---------- */
+
+// Cockpit's card styles zero a toolbar's own padding, so the wrapper gives it the card's: without it the
+// search box sits on the card's top edge
+.quadlet-stack-toolbar {
+    padding: var(--pf-t--global--spacer--md) var(--pf-t--global--spacer--lg);
+}
+
+// A word beside a service, for what its dot can't say
+.quadlet-state-danger {
+    color: var(--pf-t--global--text--color--status--danger--default);
+}
+
+.quadlet-state-warning {
+    color: var(--pf-t--global--text--color--status--warning--default);
+}
+
+.quadlet-state-subtle {
+    color: var(--pf-t--global--text--color--subtle);
+}
+
+// Scan information (unreadable data directories, .kube units): one bar that says what it is about, the
+// list folded under it
+.quadlet-host-notes {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--pf-t--global--spacer--sm);
+    padding: var(--pf-t--global--spacer--xs) var(--pf-t--global--spacer--lg);
+    border-block-start: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+    background: color-mix(in srgb, var(--pf-t--global--icon--color--status--info--default) 6%, transparent);
+
+    > .quadlet-att-icon {
+        margin-block-start: 0.55rem;
+    }
+}
+
+.quadlet-host-notes-body {
+    flex: 1;
+    min-inline-size: 0;
+}
+
+.quadlet-host-note + .quadlet-host-note {
+    margin-block-start: var(--pf-t--global--spacer--sm);
+}
+
+// Names inside clickable rows read as text, not as a column of links
+.quadlet-plain-link {
+    color: inherit;
+    text-decoration: none;
+
+    &:hover {
+        color: var(--pf-t--global--text--color--link--hover);
+        text-decoration: underline;
+    }
+}
+
+// Service names in the overview table: calm like text, but visibly clickable
+.quadlet-svc-link {
+    color: inherit;
+    text-decoration: underline dotted color-mix(in srgb, var(--pf-t--global--text--color--subtle) 65%, transparent);
+    text-underline-offset: 2px;
+
+    &:hover {
+        color: var(--pf-t--global--text--color--link--hover);
+        text-decoration: underline;
+    }
+}
+
+.quadlet-nowrap {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--sm);
+    white-space: nowrap;
+}
+
+.quadlet-nowrap-text {
+    white-space: nowrap;
+}
+
+// The version an update brings
+.quadlet-to {
+    color: var(--pf-t--global--text--color--link--default);
+    font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+
+.quadlet-stack-name {
+    font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+
+// What belongs to no single stack (files changed outside Cockpit, the generator not running): a strip above
+// the list, only when there is something
+.quadlet-host-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--pf-t--global--spacer--sm);
+    padding: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--lg);
+    border-block-start: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+
+    &.danger {
+        background: color-mix(in srgb, var(--pf-t--global--icon--color--status--danger--default) 10%, transparent);
+    }
+
+    &.warning {
+        background: color-mix(in srgb, var(--pf-t--global--icon--color--status--warning--default) 8%, transparent);
+    }
+}
+
+/* The stack list: stack | services and updates | memory | CPU | actions */
+#app .quadlet-stacks-table {
+    --pf-v6-c-table--cell--first-last-child--PaddingInline: var(--pf-t--global--spacer--lg);
+
+    > .pf-v6-c-table__thead .pf-v6-c-table__th {
+        color: var(--pf-t--global--text--color--subtle);
+        font-size: var(--pf-t--global--font--size--xs);
+        font-weight: var(--pf-t--global--font--weight--body--bold);
+    }
+
+    td {
+        vertical-align: middle;
+    }
+}
+
+// A stack that is waiting for something is marked at its edge, the line that says why included
+.quadlet-stack-body.down > tr > td:first-child {
+    box-shadow: inset 3px 0 0 var(--pf-t--global--icon--color--status--danger--default);
+}
+
+.quadlet-stack-body.waiting > tr > td:first-child {
+    box-shadow: inset 3px 0 0 var(--pf-t--global--icon--color--status--warning--default);
+}
+
+// The row and the line under it read as one: no border between them
+#app .quadlet-stacks-table .quadlet-stack-body > tr:not(:last-child) > td {
+    border-block-end: 0;
+}
+
+#app .quadlet-stacks-table .quadlet-strip-row > td {
+    padding-block: var(--pf-t--global--spacer--sm);
+}
+
+.quadlet-strip-row.danger > td,
+.quadlet-stack-body.down > tr > td {
+    background: color-mix(in srgb, var(--pf-t--global--icon--color--status--danger--default) 9%, transparent);
+}
+
+.quadlet-strip-row.warning > td {
+    background: color-mix(in srgb, var(--pf-t--global--icon--color--status--warning--default) 7%, transparent);
+}
+
+.quadlet-strip {
+    display: flex;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--sm);
+
+    > .quadlet-att-icon {
+        margin-block-start: 0;
+    }
+}
+
+.quadlet-strip-text {
+    flex: 1;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+}
+
+.quadlet-strip-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--md);
+}
+
+// Memory and CPU: figures, right-aligned so they compare down the column
+#app .pf-v6-c-table .quadlet-usage {
+    text-align: end;
+    white-space: nowrap;
+}
+
+#app .pf-v6-c-table td.quadlet-usage {
+    font-family: var(--pf-t--global--font--family--mono);
+    font-size: var(--pf-t--global--font--size--sm);
+}
+
+// The stack has warnings in its files: the icon beside its name leads to them
+.quadlet-warning-icon {
+    margin-inline-start: var(--pf-t--global--spacer--sm);
+    color: var(--pf-t--global--icon--color--status--warning--default);
+}
+
+// Under the list: the way to what no quadlet created
+.quadlet-outside {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--md);
+    padding: var(--pf-t--global--spacer--md) var(--pf-t--global--spacer--lg);
+    border-block-start: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+}
+
+.quadlet-stack-id {
+    min-inline-size: 9rem;
+    overflow-wrap: anywhere;
+}
+
+#app .quadlet-stacks-table .quadlet-stack-actions-cell {
+    text-align: end;
+}
+
+.quadlet-stack-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--pf-t--global--spacer--xs);
+}
+
+.quadlet-peek-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--pf-t--global--font--size--sm);
+
+    > li + li {
+        margin-block-start: 2px;
+    }
+}
+
+// name | version | what changes: the same three columns in every row, so versions line up down the page
+.quadlet-svc-grid {
+    display: grid;
+    grid-template-columns: minmax(7rem, 13rem) minmax(4rem, 7rem) minmax(0, 1fr);
+    gap: 2px var(--pf-t--global--spacer--md);
+    align-items: center;
+    min-inline-size: 0;
+}
+
+.quadlet-svc-change {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--xs);
+    min-inline-size: 0;
+}
+
+/* ---------- a stack's update and restart banners ---------- */
+
+// What the stack is waiting for from you, in one line
+.quadlet-apply-bar,
+.quadlet-restart-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--md);
+    padding: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--lg);
+    border-radius: var(--pf-t--global--border--radius--medium);
+}
+
+.quadlet-apply-bar {
+    border: var(--pf-t--global--border--width--regular) solid color-mix(in srgb, var(--pf-t--global--color--brand--default) 55%, transparent);
+    background: color-mix(in srgb, var(--pf-t--global--color--brand--default) 10%, transparent);
+}
+
+.quadlet-restart-bar {
+    border: var(--pf-t--global--border--width--regular) solid color-mix(in srgb, var(--pf-t--global--color--status--warning--default) 55%, transparent);
+    background: color-mix(in srgb, var(--pf-t--global--color--status--warning--default) 10%, transparent);
+}
+
+.quadlet-services-table td {
+    vertical-align: top;
+}
+
+// A table that sits directly in a card lines up with the card's own padding
+#app .quadlet-card > .pf-v6-c-table {
+    --pf-v6-c-table--cell--first-last-child--PaddingInline: var(--pf-t--global--spacer--lg);
+}
+
+/* ---------- stack page: services in start order ---------- */
+
+// Networks and volumes the stack creates: what services use, so a strip, not rows among them
+.quadlet-resources {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--sm);
+    font-size: var(--pf-t--global--font--size--sm);
+}
+
+.quadlet-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--xs);
+    padding: 2px var(--pf-t--global--spacer--sm);
+    border: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+    border-radius: var(--pf-t--global--border--radius--small);
+    background: var(--pf-t--global--background--color--primary--default);
+    color: inherit;
+    text-decoration: none;
+
+    &:hover {
+        border-color: var(--pf-t--global--border--color--clicked);
+        text-decoration: none;
+    }
+}
+
+// A service is indented under what it needs; the elbow joins it to the rows above
+.quadlet-tree-node {
+    position: relative;
+    padding-inline-start: calc(var(--quadlet-level, 0) * 1.5rem);
+
+    &.child::before {
+        content: "";
+        position: absolute;
+        inset-block-start: -0.35rem;
+        inset-inline-start: calc((var(--quadlet-level, 1) - 1) * 1.5rem + 0.55rem);
+        inline-size: 0.7rem;
+        block-size: 1rem;
+        border-block-end: 1.5px solid var(--pf-t--global--border--color--default);
+        border-inline-start: 1.5px solid var(--pf-t--global--border--color--default);
+        border-end-start-radius: 5px;
+    }
+}
+
+.quadlet-tree-name {
+    display: flex;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--sm);
+    font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+
+.quadlet-tree-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-block-start: 2px;
+    padding-inline-start: calc(1.25rem + var(--pf-t--global--spacer--sm));
+}
+
+// Which step of the start order: units with the same number start side by side
+.quadlet-step {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    border: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+    border-radius: 50%;
+    color: var(--pf-t--global--text--color--subtle);
+    font-size: var(--pf-t--global--font--size--xs);
+    font-weight: var(--pf-t--global--font--weight--body--default);
+}
+
+.quadlet-row-actions > div {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--pf-t--global--spacer--sm);
+    white-space: nowrap;
+}
+
+/* ---------- file lists ---------- */
+
+.quadlet-files {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+        display: flex;
+        align-items: center;
+        gap: var(--pf-t--global--spacer--sm);
+        padding-block: var(--pf-t--global--spacer--xs);
+        border-block-start: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+        font-size: var(--pf-t--global--font--size--sm);
+
+        &:first-child {
+            border-block-start: none;
+        }
+
+        &.indent {
+            padding-inline-start: var(--pf-t--global--spacer--lg);
+        }
+
+        &.selected {
+            font-weight: var(--pf-t--global--font--weight--body--bold);
+        }
+    }
+}
+
+.quadlet-file-icon {
+    flex: none;
+    inline-size: 1rem;
+    color: var(--pf-t--global--icon--color--subtle);
+    text-align: center;
+}
+
+/* ---------- service page ---------- */
+
+// Jump between sibling units in the same stack without backing out to the stack page
+.quadlet-sibling-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--xs);
+    padding: var(--pf-t--global--spacer--xs) var(--pf-t--global--spacer--md);
+    border: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+    border-radius: var(--pf-t--global--border--radius--medium);
+    background: var(--pf-t--global--background--color--primary--default);
+}
+
+.quadlet-sibling-label {
+    margin-inline-end: var(--pf-t--global--spacer--xs);
+    color: var(--pf-t--global--text--color--subtle);
+    font-size: var(--pf-t--global--font--size--xs);
+    font-weight: var(--pf-t--global--font--weight--body--bold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.quadlet-sibling-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--xs);
+    padding: 2px var(--pf-t--global--spacer--sm);
+    border: var(--pf-t--global--border--width--regular) solid transparent;
+    border-radius: var(--pf-t--global--border--radius--pill);
+    color: var(--pf-t--global--text--color--subtle);
+    font-size: var(--pf-t--global--font--size--sm);
+    text-decoration: none;
+    white-space: nowrap;
+
+    &:hover {
+        background: var(--pf-t--global--background--color--secondary--default);
+        color: var(--pf-t--global--text--color--regular);
+        text-decoration: none;
+    }
+
+    &.active {
+        border-color: color-mix(in srgb, var(--pf-t--global--color--brand--default) 45%, transparent);
+        background: color-mix(in srgb, var(--pf-t--global--color--brand--default) 12%, transparent);
+        color: var(--pf-t--global--text--color--regular);
+        font-weight: var(--pf-t--global--font--weight--body--bold);
+    }
+}
+
+// Is it up, what does it run, what is it wired to: three compact panels, so the tabs stay above the fold
+.quadlet-panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr);
+    gap: var(--pf-t--global--spacer--md);
+
+    @media (max-width: 900px) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.quadlet-panel {
+    padding: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--md);
+    border: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+    border-radius: var(--pf-t--global--border--radius--medium);
+    background: var(--pf-t--global--background--color--primary--default);
+}
+
+#app .quadlet-panel-title {
+    margin: 0 0 var(--pf-t--global--spacer--xs);
+    color: var(--pf-t--global--text--color--subtle);
+    font-size: var(--pf-t--global--font--size--xs);
+    font-weight: var(--pf-t--global--font--weight--body--bold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.quadlet-panel-big {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--sm);
+    font-size: var(--pf-t--global--font--size--lg);
+    overflow-wrap: anywhere;
+
+    &.quadlet-mono {
+        font-size: var(--pf-t--global--font--size--md);
+    }
+}
+
+.quadlet-kv {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px var(--pf-t--global--spacer--md);
+    margin: var(--pf-t--global--spacer--sm) 0 0;
+    font-size: var(--pf-t--global--font--size--sm);
+
+    > dt {
+        color: var(--pf-t--global--text--color--subtle);
+    }
+
+    > dd {
+        margin: 0;
+        min-inline-size: 0;
+        overflow-wrap: anywhere;
+    }
+}
+
+// the icon that opens a popover about the value before it
+#app .quadlet-info {
+    margin-inline-start: var(--pf-t--global--spacer--xs);
+    color: var(--pf-t--global--icon--color--subtle);
+    vertical-align: baseline;
+}
+
+.quadlet-mounts {
+    inline-size: 100%;
+    margin-block-start: var(--pf-t--global--spacer--xs);
+    border-collapse: collapse;
+    font-size: var(--pf-t--global--font--size--sm);
+
+    th {
+        padding: var(--pf-t--global--spacer--xs) var(--pf-t--global--spacer--md) var(--pf-t--global--spacer--xs) 0;
+        border-block-end: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+        color: var(--pf-t--global--text--color--subtle);
+        font-weight: var(--pf-t--global--font--weight--body--bold);
+        text-align: start;
+    }
+
+    td {
+        padding: var(--pf-t--global--spacer--xs) var(--pf-t--global--spacer--md) var(--pf-t--global--spacer--xs) 0;
+        border-block-end: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+        overflow-wrap: anywhere;
+        vertical-align: top;
+    }
+
+    tr:last-child td {
+        border-block-end: none;
+    }
+
+    th:last-child,
+    td:last-child {
+        padding-inline-end: 0;
+        white-space: nowrap;
+    }
+}
+
+.quadlet-panel-action {
+    margin-block-start: var(--pf-t--global--spacer--sm);
+}
+
+// what it needs → this unit → what needs it
+.quadlet-wire {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--xs);
+    font-size: var(--pf-t--global--font--size--sm);
+}
+
+.quadlet-wire-box {
+    padding: 1px var(--pf-t--global--spacer--sm);
+    border: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+    border-radius: var(--pf-t--global--border--radius--small);
+    white-space: nowrap;
+
+    &.me {
+        border-color: var(--pf-t--global--color--brand--default);
+        color: var(--pf-t--global--text--color--link--default);
+        font-weight: var(--pf-t--global--font--weight--body--bold);
+    }
+}
+
+
+.quadlet-keep-height:has(.quadlet-loading) {
+    min-block-size: var(--quadlet-settled-height, 0);
+}
+
+.quadlet-env {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px var(--pf-t--global--spacer--xl);
+    margin: 0;
+
+    dt, dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+}
+
+.quadlet-pre {
+    margin: 0;
+    padding: var(--pf-t--global--spacer--md);
+    overflow: auto;
+    max-block-size: 60vh;
+    font-family: var(--pf-t--global--font--family--mono);
+    font-size: var(--pf-t--global--font--size--sm);
+    background: var(--pf-t--global--background--color--secondary--default);
+    border-radius: var(--pf-t--global--border--radius--small);
+    white-space: pre;
+}
+
+.quadlet-source {
+    > .section {
+        color: var(--pf-t--global--text--color--link--default);
+    }
+
+    > .comment {
+        color: var(--pf-t--global--text--color--subtle);
+    }
+
+    > .secret {
+        background: var(--pf-t--global--color--nonstatus--yellow--default);
+        color: var(--pf-t--global--text--color--nonstatus--on-yellow--default);
+    }
+}
+
+.quadlet-diff {
+    > .add {
+        background: color-mix(in srgb, var(--pf-t--global--color--status--success--default) 16%, transparent);
+        box-shadow: inset 2px 0 0 var(--pf-t--global--color--status--success--default);
+    }
+
+    > .del {
+        background: color-mix(in srgb, var(--pf-t--global--color--status--danger--default) 16%, transparent);
+        box-shadow: inset 2px 0 0 var(--pf-t--global--color--status--danger--default);
+    }
+
+    > .gap {
+        color: var(--pf-t--global--text--color--subtle);
+    }
+}
+
+.pf-v6-c-alert__description {
+    overflow-wrap: anywhere;
+}
+
+/* ---------- editing ---------- */
+
+// Plain monospace editor for unit files; no syntax highlighting, no autocompletion
+.quadlet-editor textarea {
+    font-family: var(--pf-t--global--font--family--mono);
+    font-size: var(--pf-t--global--font--size--sm);
+    white-space: pre;
+    overflow-wrap: normal;
+}
+
+// What a change does, step by step
+.quadlet-plan {
+    margin: 0;
+    padding-inline-start: var(--pf-t--global--spacer--lg);
+    list-style: decimal;
+
+    > li + li {
+        margin-block-start: var(--pf-t--global--spacer--xs);
+    }
+}
+
+// A long line scrolls inside its block instead of widening the dialog past the screen and pushing Apply
+// out of view: PatternFly's modal box is at least min-content wide, and a <pre>'s min-content is its
+// longest line
+.pf-v6-c-modal-box__body .quadlet-pre {
+    contain: inline-size;
+}
+
+// File name above each diff in the review dialog (the dialog renders outside #app)
+.quadlet-diff-title {
+    margin-block-end: var(--pf-t--global--spacer--xs);
+    font-family: var(--pf-t--global--font--family--mono);
+    font-size: var(--pf-t--global--font--size--sm);
+    font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+
+/* ---------- applying updates ---------- */
+
+.quadlet-plan-sub {
+    margin-block-start: var(--pf-t--global--spacer--xs);
+    padding-inline-start: var(--pf-t--global--spacer--lg);
+    list-style: disc;
+}
+
+.quadlet-update-progress {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li + li {
+        margin-block-start: var(--pf-t--global--spacer--sm);
+    }
+}
+
+// "To go back to the previous image": a copyable command under the image
+.quadlet-update-command {
+    margin-block-start: var(--pf-t--global--spacer--xs);
+}
+
+.quadlet-update-heading {
+    margin-block-end: var(--pf-t--global--spacer--xs);
+    font-size: var(--pf-t--global--font--size--md);
+    font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+
+.quadlet-update-log {
+    max-block-size: 14rem;
+}

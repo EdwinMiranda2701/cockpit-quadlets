@@ -1,0 +1,16 @@
+{
+    "conditions": [
+        {"path-exists": "/usr/lib/systemd/user-generators/podman-user-generator"}
+    ],
+    "menu": {
+        "index": {
+            "label": "Quadlets",
+            "order": 51,
+            "keywords": [
+                {
+                    "matches": ["quadlet", "podman", "container", "systemd", "unit"]
+                }
+            ]
+        }
+    }
+}

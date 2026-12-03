@@ -1,0 +1,73 @@
+Name: cockpit-quadlets
+Version: %{VERSION}
+Release: 1%{?dist}
+Summary: Cockpit user interface for Podman quadlets
+License: LGPL-2.1-or-later
+
+# distributions which ship nodejs-esbuild can rebuild the bundle during package build
+%if 0%{?fedora} >= 42
+%define rebuild_bundle 1
+%endif
+
+Source0: %{name}-%{version}.tar.xz
+Source1: %{name}-node-%{version}.tar.xz
+
+BuildArch: noarch
+%if ! 0%{?suse_version}
+ExclusiveArch: %{nodejs_arches} noarch
+%endif
+BuildRequires: make
+%if 0%{?suse_version}
+BuildRequires: appstream-glib
+%else
+BuildRequires: libappstream-glib
+%endif
+%if %{defined rebuild_bundle}
+BuildRequires: /usr/bin/node
+BuildRequires: nodejs-esbuild
+%endif
+
+Requires: cockpit-bridge
+# quadlet user generator (podman-user-generator) and podman secret
+Requires: podman >= 4.4
+
+%{NPM_PROVIDES}
+
+%description
+A Cockpit page for Podman quadlets: stacks and services in start order,
+generator errors and checks with reviewed fixes, unit file editing validated by
+the quadlet generator before anything is written, and image updates that pull
+everything first, restart in dependency order and report each service's health.
+Updates are not rolled back automatically; the result shows how to go back to
+the previous image.
+
+%prep
+%autosetup -n %{name}
+%if %{defined rebuild_bundle}
+%setup -q -D -T -a 1 -n %{name}
+%endif
+
+%build
+%if %{defined rebuild_bundle}
+rm -rf dist
+NODE_ENV=production NODE_PATH=/usr/lib/node_modules:$(echo /usr/lib/node_modules_*) ./build.js
+%else
+# Use pre-built bundle on distributions without nodejs-esbuild
+%endif
+
+%install
+%make_install PREFIX=/usr
+
+# drop source maps, they are large and just for debugging
+find %{buildroot}%{_datadir}/cockpit/ -name '*.map' | xargs --no-run-if-empty rm --verbose
+
+%check
+appstream-util validate-relax --nonet %{buildroot}/%{_datadir}/metainfo/*
+
+%files
+%doc README.md
+%license LICENSE dist/index.js.LEGAL.txt
+%{_datadir}/cockpit/*
+%{_datadir}/metainfo/*
+
+%changelog

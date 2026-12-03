@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="addon">
+  <id>org.cockpit_project.quadlets</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <name>Quadlets</name>
+  <summary>Manage Podman quadlets: stacks, services, updates</summary>
+  <description>
+    <p>
+      A Cockpit page for the Podman quadlet unit files of the logged-in user: stacks and their
+      services in start order, generator errors and checks with reviewed fixes, unit file editing
+      validated by the quadlet generator before anything is written, and image updates that pull
+      everything first, restart in dependency order and report each service's health. Updates are
+      not rolled back automatically; the result shows how to go back to the previous image.
+    </p>
+  </description>
+  <extends>org.cockpit_project.cockpit</extends>
+  <launchable type="cockpit-manifest">quadlets</launchable>
+</component>

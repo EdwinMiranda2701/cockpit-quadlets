@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+
+/* ---------- unmanaged tab ---------- */
+
+// Cockpit's card styles zero a toolbar's own padding, so the wrapper gives it the card's
+.quadlet-unmanaged-toolbar {
+    padding-block: var(--pf-t--global--spacer--md);
+    padding-inline: var(--pf-t--global--spacer--lg);
+}
+
+// Fixed layout: long image and volume names are cut off with a tooltip instead of widening the Name
+// column until Details and In use are crushed or pushed off the card. Only above the breakpoint where
+// PatternFly turns the table into stacked rows (grid-md).
+@media (min-width: 768px) {
+    .quadlet-unmanaged-table {
+        table-layout: fixed;
+        inline-size: 100%;
+
+        .quadlet-unmanaged-col-check { inline-size: 3rem; }
+        .quadlet-unmanaged-col-kind { inline-size: 7.5rem; }
+        .quadlet-unmanaged-col-name { inline-size: 34%; }
+        .quadlet-unmanaged-col-inuse { inline-size: 22%; }
+        // Details takes what is left
+
+        td {
+            min-inline-size: 0;
+        }
+    }
+}
+
+// Name, then its badge: the name shrinks and gets an ellipsis, the badge always shows whole
+.quadlet-unmanaged-name,
+.quadlet-unmanaged-inuse {
+    display: flex;
+    align-items: center;
+    gap: var(--pf-t--global--spacer--xs);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+}
+
+.quadlet-unmanaged-truncate {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.quadlet-unmanaged-badge,
+.quadlet-unmanaged-inuse > .pf-v6-c-label {
+    flex: none;
+}
+
+// Details wrap rather than cut: it's the column that explains the row
+.quadlet-unmanaged-details {
+    overflow-wrap: anywhere;
+}

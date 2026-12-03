@@ -1,0 +1,18 @@
+node_modules/
+dist/
+# local only: the test VM's quadlet tree and seed scripts
+testenv/
+__pycache__/
+# vendored from cockpit at COCKPIT_REPO_COMMIT by the Makefile
+pkg/
+test/common/
+tools/
+metafile.json
+runtime-npm-modules.txt
+*.pot
+# packaging output
+el9-build/
+*.tar.xz
+*.rpm
+cockpit-quadlets.spec
+packaging/arch/PKGBUILD

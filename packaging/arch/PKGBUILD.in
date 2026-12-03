@@ -1,0 +1,14 @@
+pkgname=cockpit-quadlets
+pkgver=VERSION
+pkgrel=1
+pkgdesc='Cockpit user interface for Podman quadlets'
+arch=('any')
+license=(LGPL-2.1-or-later)
+source=("SOURCE")
+sha256sums=('SKIP')
+
+package() {
+  depends=(cockpit podman)
+  cd $pkgname
+  make DESTDIR="$pkgdir" install PREFIX=/usr
+}
