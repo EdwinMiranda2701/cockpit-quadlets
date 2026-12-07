@@ -161,15 +161,66 @@ export class UnitText {
 
 /* ---------- Environment= values ---------- */
 
-// systemd splits Environment= on whitespace; double or single quotes keep spaces in one assignment
-export function envTokens(value: string): { raw: string; key: string; val: string }[] {
-    const out: { raw: string; key: string; val: string }[] = [];
-    const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-    let m;
-    while ((m = re.exec(value)) !== null) {
-        const inner = m[1] ?? m[2] ?? m[3];
-        const eq = inner.indexOf("=");
-        out.push({ raw: m[0], key: eq > 0 ? inner.slice(0, eq) : "", val: eq > 0 ? inner.slice(eq + 1) : "" });
+export interface EnvToken {
+    raw: string;
+    start: number;
+    end: number;
+    key: string;
+    val: string;
+    unbalanced: boolean;
+}
+
+/* systemd splits Environment= like extract_first_word(EXTRACT_UNQUOTE): quotes (' or ") may appear
+ * anywhere inside a word (e.g. KEY="a b", "KEY=a b", 'KEY=a b'), and backslash escapes the next char.
+ * Note: C-style escapes (\n, \t, \xNN) are not expanded here; secretProblem() refuses any token whose raw
+ * text contains a backslash so automated secret migration never misinterprets escaped values. */
+export function envTokens(value: string): EnvToken[] {
+    const out: EnvToken[] = [];
+    let i = 0;
+    const len = value.length;
+    while (i < len) {
+        while (i < len && /\s/.test(value[i]))
+            i++;
+        if (i >= len)
+            break;
+        const start = i;
+        let cur = "";
+        let q: string | null = null;
+        while (i < len) {
+            const c = value[i];
+            if (q) {
+                if (c === "\\" && i + 1 < len) {
+                    cur += value[i + 1];
+                    i += 2;
+                    continue;
+                }
+                if (c === q)
+                    q = null;
+                else
+                    cur += c;
+            } else if (c === '"' || c === "'") {
+                q = c;
+            } else if (c === "\\" && i + 1 < len) {
+                cur += value[i + 1];
+                i += 2;
+                continue;
+            } else if (/\s/.test(c)) {
+                break;
+            } else {
+                cur += c;
+            }
+            i++;
+        }
+        const end = i;
+        const eq = cur.indexOf("=");
+        out.push({
+            raw: value.slice(start, end),
+            start,
+            end,
+            key: eq > 0 ? cur.slice(0, eq) : "",
+            val: eq > 0 ? cur.slice(eq + 1) : "",
+            unbalanced: q !== null,
+        });
     }
     return out;
 }

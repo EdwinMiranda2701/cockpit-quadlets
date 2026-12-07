@@ -28,7 +28,7 @@ import { stackHref } from '../lib/model';
 import { kubeBlock } from '../lib/planlogic';
 import {
     disablePlan, editPlan, enablePlan, findSecrets, holdPlan, lintFixPlan, reloadPlan,
-    secretProblem, secretsPlan, unmaskPlan, NAME_RE
+    restorePlan, secretProblem, secretsPlan, unmaskPlan, NAME_RE
 } from '../lib/plans';
 import type { SecretChoice } from '../lib/plans';
 import { maskLine } from '../lib/secrets';
@@ -86,7 +86,7 @@ const SecretsDialog = ({ units }: { units: Unit[] }) => {
     const [choices, setChoices] = useState<SecretChoice[] | null>(null);
     const [error, setError] = useState<string | null>(null);
     useEffect(() => { findSecrets(units).then(setChoices, e => setError(errorMessage(e))) }, [units]);
-    const usable = (choices ?? []).filter(c => !secretProblem(c.value));
+    const usable = (choices ?? []).filter(c => !secretProblem(c.value, c));
     const nameError = (c: SecretChoice) => !NAME_RE.test(c.name)
         ? "Letters, digits, - _ . only"
         : (choices ?? []).some(o => o.name === c.name && o.value !== c.value) ? "Used for a different value" : undefined;
@@ -102,9 +102,9 @@ const SecretsDialog = ({ units }: { units: Unit[] }) => {
                         {choices.map((c, i) => (
                             <FormGroup key={c.unit.rel + c.variable} label={`${c.unit.name} · ${c.variable}`} fieldId={`secret-${i}`}>
                                 <TextInput id={`secret-${i}`} value={c.name} onChange={(_ev, v) => setName(i, v)}
-                                           isDisabled={!!secretProblem(c.value)}
+                                           isDisabled={!!secretProblem(c.value, c)}
                                            validated={nameError(c) ? "error" : "default"} />
-                                <Helper error={secretProblem(c.value) ? `Skipped: the value ${secretProblem(c.value)}` : nameError(c)}
+                                <Helper error={secretProblem(c.value, c) ? `Skipped: the value ${secretProblem(c.value, c)}` : nameError(c)}
                                         hint={choices.some((o, j) => j !== i && o.name === c.name)
                                             ? `Same value as ${choices.filter((o, j) => j !== i && o.name === c.name).map(o => `${o.unit.name} ${o.variable}`)
                                                     .join(", ")}: one secret`
@@ -330,6 +330,9 @@ export function useActions() {
         // A drop-in: the review checks every unit it applies to (as the inventory has them at review time)
         editDropin: (path: string) => show(<EditDialog path={path}
                                                        unitsOf={inv => inv.units.filter(u => inv.dropins.find(d => d.path === path)?.appliesTo.includes(u.path))} />),
+        restore: (backupPath: string, targetPath: string, unitsOf: (inv: Inventory) => Unit[], labelText: string) =>
+            plan(`Restore ${targetPath.slice(targetPath.lastIndexOf("/") + 1)}`,
+                 inv => restorePlan(backupPath, targetPath, unitsOf(inv), labelText)),
         hold: (unit: Unit, hold: boolean) => plan(hold ? `Hold ${unit.name}` : `Unhold ${unit.name}`, () => holdPlan(unit, hold)),
         disable: (unit: Unit) => plan(`Disable ${unit.file}`, inv => Promise.resolve({
             ...disablePlan(current(inv, unit), inv),

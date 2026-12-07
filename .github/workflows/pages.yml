@@ -24,10 +24,10 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
 
       - name: Download RPMs from recent GitHub Releases
         env:
@@ -51,6 +51,14 @@ jobs:
             gh release download "$tag" --pattern '*.el10.noarch.rpm' --dir site/el10 --clobber || true
           done <<< "$TAGS"
 
+          shopt -s nullglob
+          el9_rpms=(site/el9/*.rpm)
+          el10_rpms=(site/el10/*.rpm)
+          shopt -u nullglob
+          if [[ ${#el9_rpms[@]} -eq 0 || ${#el10_rpms[@]} -eq 0 ]]; then
+            echo "Expected at least one EL9 and one EL10 RPM (found el9=${#el9_rpms[@]}, el10=${#el10_rpms[@]}); aborting deploy." >&2
+            exit 1
+          fi
           ls -la site/el9 site/el10
 
       - name: Build EL9 and EL10 DNF repository metadata
@@ -58,13 +66,18 @@ jobs:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
+          # docker.io/rockylinux/rockylinux:9
+          EL9_IMAGE="docker.io/rockylinux/rockylinux@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4"
+          # docker.io/rockylinux/rockylinux:10
+          EL10_IMAGE="docker.io/rockylinux/rockylinux@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8"
+
           docker run --rm \
             -v "$PWD:/work" \
             -w /work \
             -e GPG_PRIVATE_KEY \
             -e GPG_PASSPHRASE \
             -e EXPORT_PUBKEY_PATH=/work/site/RPM-GPG-KEY-cockpit-quadlets \
-            docker.io/rockylinux/rockylinux:9 \
+            "$EL9_IMAGE" \
             bash /work/packaging/repo/build-repo.sh /work/site/el9
 
           docker run --rm \
@@ -72,7 +85,7 @@ jobs:
             -w /work \
             -e GPG_PRIVATE_KEY \
             -e GPG_PASSPHRASE \
-            docker.io/rockylinux/rockylinux:10 \
+            "$EL10_IMAGE" \
             bash /work/packaging/repo/build-repo.sh /work/site/el10
 
           if [[ -n "$GPG_PRIVATE_KEY" ]]; then
@@ -150,10 +163,10 @@ jobs:
           EOF
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: site
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

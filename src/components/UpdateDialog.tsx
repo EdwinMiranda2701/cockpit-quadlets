@@ -29,7 +29,7 @@ import type { HealthMode, ImageResult, ImageState, PlannedImage, ServiceState, U
 import { errorMessage } from '../lib/backend';
 import { EditError, validateChange } from '../lib/edit';
 import type { Change, Validation } from '../lib/edit';
-import { plural } from '../lib/format';
+import { plural, tildify } from '../lib/format';
 import { normalizeImage } from '../lib/imageref';
 import { unitHref } from '../lib/model';
 import { fileKind } from '../lib/secrets';
@@ -138,7 +138,7 @@ const ServiceRows = ({ result, inventory, onOpenLogs }: {
                             {unit
                                 ? <><Button variant="link" isInline onClick={() => onOpenLogs(unit)}>Open logs</Button>{" · "}</>
                                 : "Its Logs tab says why, or "}
-                            <span className="quadlet-mono">journalctl _SYSTEMD_USER_UNIT={s.service} -n 50</span>
+                            <span className="quadlet-mono">journalctl --user-unit={s.service} -n 50</span>
                         </div>}
                 </li>
             );
@@ -273,7 +273,7 @@ export const UpdateDialog = ({ entries, preselect }: { entries: UpdateEntry[], p
                 .map(c => c.service)))];
         const relPath = (p: string) => inventory?.quadletDir && p.startsWith(inventory.quadletDir + "/")
             ? p.slice(inventory.quadletDir.length + 1)
-            : p.replace(inventory!.home, "~");
+            : tildify(p, inventory!.home);
         body = (
             <Stack hasGutter>
                 {!planned.length && <Alert variant="info" isInline isPlain title="These updates are no longer pending." />}

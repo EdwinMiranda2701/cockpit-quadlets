@@ -1,0 +1,13 @@
+# Python 3.6 syntax/API compatibility is enforced separately by test/unit/test_compat.py.
+target-version = "py37"
+
+[lint]
+select = ["E", "F", "W"]
+ignore = ["E501", "E731", "E741"]
+
+[lint.per-file-ignores]
+# Concatenated at runtime after quadlet.py (and refs.py / edit.py)
+"src/lib/refs.py" = ["F821"]
+"src/lib/helper.py" = ["F821"]
+"src/lib/edit.py" = ["F821"]
+"src/lib/update.py" = ["F821"]

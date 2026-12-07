@@ -9,8 +9,9 @@
 import os
 
 
-def split_args(value):
-    """PodmanArgs= words the way quadlet splits them (systemd quoting); None for unbalanced quotes."""
+def split_args(value, tolerant=False):
+    """PodmanArgs=/Environment= words the way quadlet splits them (systemd quoting); None for unbalanced
+    quotes unless tolerant=True."""
     out, cur, q, have, i = [], [], None, False, 0
     while i < len(value):
         c = value[i]
@@ -36,7 +37,7 @@ def split_args(value):
         else:
             cur.append(c)
         i += 1
-    if q:
+    if q and not tolerant:
         return None
     if cur or have:
         out.append("".join(cur))
@@ -48,7 +49,7 @@ NETWORK_MODES = ("host", "none", "bridge", "private", "slirp4netns", "pasta", "n
 
 def normalize_image(name):
     """Fully qualify an image reference the way short-name resolution usually ends up (docker.io)."""
-    if not name:
+    if not name or name.startswith("$") or name.endswith((".image", ".build")):
         return name
     name = name.split("@", 1)[0]
     first_part = name.split("/", 1)[0]

@@ -9,6 +9,7 @@
 import { healthOf } from './backend';
 import { checkGroups, countChecks, countSuggestions } from './checks';
 import type { CheckGroup } from './checks';
+import { tildify } from './format';
 import { hardDeps } from './graph';
 import { KUBE_BLOCKED } from './planlogic';
 import type { Health, ImageUpdate, Inventory, OtherFile, Unit, UpdatesReport } from './types';
@@ -228,7 +229,7 @@ export function hostNotices(inv: Inventory): HostNotice[] {
             title: n,
             detail: null,
             units: [],
-            ...dir && { kind: "unreadable-dir" as const, path: dir.startsWith(inv.home + "/") ? "~" + dir.slice(inv.home.length) : dir },
+            ...dir && { kind: "unreadable-dir" as const, path: tildify(dir, inv.home) },
         });
     }
     for (const d of inv.dropins.filter(d => d.parseError))

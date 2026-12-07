@@ -28,14 +28,15 @@ import * as timeformat from 'timeformat';
 
 import { containerHealth, containerLogs, generatedUnit, healthOf, readFile, unitLogs } from '../lib/backend';
 import { checkGroups } from '../lib/checks';
-import { plural } from '../lib/format';
+import { plural, tildify } from '../lib/format';
 import { hardDeps, requiredBy, restartCascade, serviceIndex, softDeps } from '../lib/graph';
-import { isService, portText, stackLabel, startOrder, unitHref } from '../lib/model';
+import { isService, portText, stackHref, stackLabel, startOrder, unitHref } from '../lib/model';
 import type { Stack as StackModel, UnitUpdate } from '../lib/model';
 import { mountRows } from '../lib/mounts';
 import type { MountRow } from '../lib/mounts';
 import { MASK, isSecretKey } from '../lib/secrets';
 import type { Backup, Inventory, Unit } from '../lib/types';
+import { envTokens } from '../lib/unitedit';
 import { shortImage, versionSourceDetail, webLink } from '../lib/updates';
 
 import { useActions } from './Actions';
@@ -266,7 +267,7 @@ const UnitFileTab = ({ unit, home }: { unit: Unit, home: string }) => {
                     <ToggleGroupItem text="Source" isSelected={mode === "source"} onChange={() => setMode("source")} />
                     <ToggleGroupItem text="Generated service" isSelected={mode === "generated"} onChange={() => setMode("generated")} />
                 </ToggleGroup>
-                <span className="quadlet-subtle quadlet-small quadlet-mono">{mode === "source" ? unit.path.replace(home, "~") : unit.service}</span>
+                <span className="quadlet-subtle quadlet-small quadlet-mono">{mode === "source" ? tildify(unit.path, home) : unit.service}</span>
             </Flex>
             {mode === "source"
                 ? <FileView path={unit.path} />
@@ -319,9 +320,9 @@ const LogsTab = ({ unit }: { unit: Unit }) => {
     );
 };
 
-const parseEnv = (lines: string[]) => lines.flatMap(v => (v.match(/"[^"]*"|\S+/g) ?? []).map(s => s.replace(/^"|"$/g, "")))
-        .filter(s => s.includes("="))
-        .map(s => [s.slice(0, s.indexOf("=")), s.slice(s.indexOf("=") + 1)] as [string, string]);
+const parseEnv = (lines: string[]) => lines.flatMap(envTokens)
+        .filter(t => t.key !== "")
+        .map(t => [t.key, t.val] as [string, string]);
 
 const EnvTable = ({ vars, reveal }: { vars: [string, string][], reveal: boolean }) => (
     <dl className="quadlet-env">
@@ -369,7 +370,7 @@ const EnvironmentTab = ({ unit, inventory }: { unit: Unit, inventory: Inventory 
                 </>}
             {envFiles.map(f => (
                 <React.Fragment key={f.path}>
-                    <h3 className="quadlet-section-title">EnvironmentFile= <span className="quadlet-mono quadlet-subtle">{f.path!.replace(inventory.home, "~")}</span></h3>
+                    <h3 className="quadlet-section-title">EnvironmentFile= <span className="quadlet-mono quadlet-subtle">{tildify(f.path!, inventory.home)}</span></h3>
                     {f.exists ? <EnvFile path={f.path!} reveal={reveal} onSecret={onSecret} /> : <Alert variant="warning" isInline isPlain title="File does not exist" />}
                 </React.Fragment>
             ))}
@@ -401,8 +402,8 @@ const StorageAndFilesTab = ({ unit, inventory, mounts, files }: {
                             <li key={f.path}>
                                 <span className="quadlet-file-icon">{f.isDir ? "▣" : "▤"}</span>
                                 {f.exists && !f.isDir
-                                    ? <Button variant="link" isInline onClick={() => setSelected(f.path)}>{f.path!.replace(inventory.home, "~")}</Button>
-                                    : <span className="quadlet-mono">{f.path!.replace(inventory.home, "~")}{f.isDir ? "/" : ""}</span>}
+                                    ? <Button variant="link" isInline onClick={() => setSelected(f.path)}>{tildify(f.path!, inventory.home)}</Button>
+                                    : <span className="quadlet-mono">{tildify(f.path!, inventory.home)}{f.isDir ? "/" : ""}</span>}
                                 <span className="quadlet-spacer" />
                                 <span className="quadlet-subtle quadlet-small">
                                     {f.kind === "dropin" ? "drop-in" : f.kind === "mount" ? `mounted at ${f.target ?? "?"}${f.readOnly ? " (ro)" : ""}` : f.key}
@@ -427,6 +428,7 @@ const StorageAndFilesTab = ({ unit, inventory, mounts, files }: {
 };
 
 const HistoryTab = ({ unit, inventory }: { unit: Unit, inventory: Inventory }) => {
+    const actions = useActions();
     const entries: { backup: Backup; of: string }[] = [
         ...unit.backups.map(b => ({ backup: b, of: unit.path })),
         ...unit.files.flatMap(f => f.backups.map(b => ({ backup: b, of: f.path! }))),
@@ -436,6 +438,23 @@ const HistoryTab = ({ unit, inventory }: { unit: Unit, inventory: Inventory }) =
     const current = entries.find(e => e.backup.path === selected) ?? entries[0];
     if (!entries.length)
         return <p className="quadlet-subtle">No backup copies of this unit or its files. Backups appear here once edits are made through this page.</p>;
+    const dropin = current ? inventory.dropins.find(d => d.path === current.of) : undefined;
+    const canRestore = !!current && (current.of === unit.path
+        ? unit.writable
+        : dropin
+            ? dropin.writable
+            : current.of.startsWith(inventory.home.replace(/\/+$/, "") + "/"));
+    const unitsOf = (inv: Inventory) => {
+        if (!current)
+            return [];
+        if (current.of === unit.path)
+            return [inv.units.find(u => u.path === unit.path) ?? unit];
+        const d = inv.dropins.find(x => x.path === current.of);
+        if (d)
+            return inv.units.filter(u => d.appliesTo.includes(u.path));
+        const sharers = inv.units.filter(u => u.files.some(f => f.path === current.of));
+        return sharers.length ? sharers : [inv.units.find(u => u.path === unit.path) ?? unit];
+    };
     return (
         <Stack hasGutter>
             <ul className="quadlet-files">
@@ -443,11 +462,14 @@ const HistoryTab = ({ unit, inventory }: { unit: Unit, inventory: Inventory }) =
                     <li key={backup.path} className={backup.path === current?.backup.path ? "selected" : undefined}>
                         <Button variant="link" isInline onClick={() => setSelected(backup.path)}>{backupLabel(backup)}</Button>
                         <span className="quadlet-spacer" />
-                        <span className="quadlet-subtle quadlet-small quadlet-mono">{of.replace(inventory.quadletDir + "/", "")}</span>
+                        <span className="quadlet-subtle quadlet-small quadlet-mono">{of.startsWith(inventory.quadletDir + "/") ? of.slice(inventory.quadletDir.length + 1) : tildify(of, inventory.home)}</span>
                     </li>
                 ))}
             </ul>
-            {current && <BackupView backup={current.backup.path} current={current.of} />}
+            {current && (
+                <BackupView backup={current.backup.path} current={current.of}
+                    {...canRestore && { onRestore: () => actions.restore(current.backup.path, current.of, unitsOf, backupLabel(current.backup)) }} />
+            )}
         </Stack>
     );
 };
@@ -523,7 +545,7 @@ export const ServicePage = ({ unit, stack, inventory, update, initialTab }: {
     const failed = h === "failed";
     return (
         <>
-            <PageHeader crumbs={[{ label: "Quadlets", href: [] }, { label: stackLabel(unit.stack), href: ["stack", unit.stack || "~top"] }, { label: unit.name }]}
+            <PageHeader crumbs={[{ label: "Quadlets", href: [] }, { label: stackLabel(unit.stack), href: stackHref(unit.stack) }, { label: unit.name }]}
                         title={<>{unit.name}{unit.type !== "container" && <span className="quadlet-type">.{unit.type}</span>}</>}
                         meta={<>{unit.description && `${unit.description} · `}<span className="quadlet-mono">{unit.file} → {generated ? unit.service : "no service"}</span></>}
                         actions={<>

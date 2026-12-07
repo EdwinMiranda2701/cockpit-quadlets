@@ -16,6 +16,8 @@ export const isShortImage = (name: string): boolean => {
 
 /* Fully qualified the way short-name resolution usually ends up (docker.io), as refs.py normalize_image */
 export function normalizeImage(name: string): string {
+    if (!name || name.startsWith("$") || /\.(image|build)$/.test(name))
+        return name;
     let n = name.split("@")[0];
     if (isShortImage(n))
         n = "docker.io/" + n;

@@ -63,10 +63,10 @@ export function containerLogs(container: string, lines = 200): Promise<string> {
     return cockpit.spawn(["podman", "logs", "--tail", String(lines), "--timestamps", container], { err: "out" });
 }
 
-// The user journal is volatile/absent on our hosts (no /var/log/journal), so `journalctl --user`
-// shows nothing. Filtering the system journal by _SYSTEMD_USER_UNIT works for the user's own units.
+// Avoid --user (which can show nothing when no user journal exists); --user-unit queries the system
+// journal scoped to _UID=getuid() and includes both _SYSTEMD_USER_UNIT= and USER_UNIT= lifecycle logs.
 export function unitLogs(service: string, lines = 200): Promise<string> {
-    return cockpit.spawn(["journalctl", `_SYSTEMD_USER_UNIT=${service}`, "-n", String(lines),
+    return cockpit.spawn(["journalctl", `--user-unit=${service}`, "-n", String(lines),
         "-o", "short-iso", "--no-pager"], { err: "message" });
 }
 

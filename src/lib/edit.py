@@ -75,13 +75,15 @@ def run(argv, timeout=300, input_text=None, env=None):
         return 127, "", str(e)
 
 
-def home_dir():
-    return os.path.expanduser("~")
+def home_dir(menv=None):
+    return (menv or {}).get("HOME") or os.path.expanduser("~")
 
 
-def quadlet_dir():
+def quadlet_dir(menv=None):
+    env = menv if menv is not None else os.environ
+    home = home_dir(env)
     return os.environ.get("QUADLET_DIR") or os.path.join(
-        os.environ.get("XDG_CONFIG_HOME") or os.path.join(home_dir(), ".config"), "containers", "systemd")
+        env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "containers", "systemd")
 
 
 def inside(path, root):
@@ -784,9 +786,9 @@ def scan_notes(sc):
 
 
 def op_validate(change):
-    qdir = quadlet_dir()
-    check_change(change, qdir)
     menv, sc = validation_scan()
+    qdir = quadlet_dir(menv)
+    check_change(change, qdir, home_dir(menv))
     roots = sc["roots"]
     w = writable_root(roots, qdir)
     expect = derived_expectations(change)
@@ -851,8 +853,8 @@ def op_validate(change):
 
 # ---------- apply ----------
 
-def check_change(change, qdir):
-    home = home_dir()
+def check_change(change, qdir, home=None):
+    home = home or home_dir()
     label = change.get("label", "")
     if not LABEL_RE.match(label):
         raise Failure("Invalid change label %r" % label)
@@ -963,17 +965,46 @@ def systemctl(verb, services, timeout=900):
 
 def write_atomic(path, content, mode):
     d, name = os.path.split(path)
-    tmp = os.path.join(d, ".%s.tmp-%d" % (name, os.getpid()))
+    tmp = os.path.join(d, ".%s.tmp-%d-%s" % (name, os.getpid(), os.urandom(6).hex()))
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     try:
-        with open(tmp, "w", encoding="utf-8") as fh:
+        fd = os.open(tmp, flags, mode & 0o777)
+        try:
+            os.fchmod(fd, mode)
+        except Exception:
+            os.close(fd)
+            raise
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
-        os.chmod(tmp, mode)
         os.replace(tmp, path)
     finally:
         if os.path.lexists(tmp):
             os.unlink(tmp)
+
+
+def copy_backup(src, dst, mode):
+    """Create a new backup file at dst with mode applied before any bytes are written."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(dst, flags, mode & 0o777)
+    try:
+        try:
+            os.fchmod(fd, mode)
+        except Exception:
+            os.close(fd)
+            raise
+        with os.fdopen(fd, "wb") as dst_fh, open(src, "rb") as src_fh:
+            shutil.copyfileobj(src_fh, dst_fh)
+            dst_fh.flush()
+            os.fsync(dst_fh.fileno())
+    except Exception:
+        if os.path.lexists(dst):
+            try:
+                os.unlink(dst)
+            except OSError:
+                pass
+        raise
 
 
 def op_apply(change):
@@ -1036,12 +1067,12 @@ def reload_unacked(menv, allowed):
 
 
 def _apply(change):
-    qdir = quadlet_dir()
-    check_change(change, qdir)
+    menv, sc = validation_scan()
+    qdir = quadlet_dir(menv)
+    check_change(change, qdir, home_dir(menv))
     problems = check_originals(change)
     if problems:
         raise Failure("Nothing was changed: " + "; ".join(problems))
-    menv, sc = validation_scan()
     w = writable_root(sc["roots"], qdir)
     if not change.get("fingerprint") or fingerprint(sc) != change["fingerprint"]:
         raise Failure("Quadlet files changed since this change was reviewed; nothing was changed. Close it and "
@@ -1106,17 +1137,21 @@ def _apply(change):
             path, content = f["path"], f.get("content")
             exists = os.path.lexists(path)
             if exists:
+                st = os.stat(path)
+                orig_mode = st.st_mode & 0o7777
+                backup_mode = 0o600 if label == "secrets" else orig_mode
                 backup = "%s.before-%s-%s" % (path, label, stamp)
                 n = 1
-                while os.path.lexists(backup):
-                    n += 1
-                    backup = "%s.before-%s-%s-%d" % (path, label, stamp, n)
-                shutil.copyfile(path, backup)
-                shutil.copymode(path, backup)
+                while True:
+                    try:
+                        copy_backup(path, backup, backup_mode)
+                        break
+                    except FileExistsError:
+                        n += 1
+                        backup = "%s.before-%s-%s-%d" % (path, label, stamp, n)
                 result["backups"].append(backup)
-                st = os.stat(path)
                 # put back with its old mtime too, so systemd doesn't see a changed file (NeedDaemonReload)
-                undo.append(lambda p=path, b=backup, m=st.st_mode & 0o7777, t=(st.st_atime_ns, st.st_mtime_ns): (
+                undo.append(lambda p=path, b=backup, m=orig_mode, t=(st.st_atime_ns, st.st_mtime_ns): (
                     write_atomic(p, read_text(b), m), os.utime(p, ns=t), os.unlink(b)))
             else:
                 mode = 0o644
@@ -1313,7 +1348,7 @@ def op_cleanup(req):
             generation = real_generation(menv, sc)
         except Failure:
             generation = None  # every class incomplete: only containers can go
-        refs = quadlet_references(sc, generation, quadlet_dir())
+        refs = quadlet_references(sc, generation, quadlet_dir(menv))
         removed, removed_keys, failed = [], [], []
         for it in items:
             label = "%s %s" % (it["kind"], it.get("label") or it["name"])

@@ -5,6 +5,8 @@
  * in unit and environment files before they are shown.
  */
 
+import { envTokens } from './unitedit';
+
 export const SECRET_RE = /(^|_)(PASS|PASSWD|PASSWORD|PASSPHRASE|SECRET|SECRET_KEY|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIALS?|DSN|DATABASE_URL|AUTH_KEY|SALT)(_|$)/i;
 const EXEMPT_RE = /_(FILE|PATH|DIR|LENGTH|MIN_LENGTH|POLICY|METHOD|HASH_ALGO)$/i;
 
@@ -16,7 +18,7 @@ export type FileKind = "unit" | "env" | "plain";
 
 export function fileKind(path: string): FileKind {
     const name = path.split("/").pop() ?? "";
-    if (/\.(container|pod|network|volume|kube|image|build|artifact|conf)$/.test(name) || /\.(container|pod|network|volume|kube|image|build)\./.test(name))
+    if (/\.(container|pod|network|volume|kube|image|build|artifact|conf)$/.test(name) || /\.(container|pod|network|volume|kube|image|build|artifact)\./.test(name))
         return "unit";
     if (/(^|\.)env($|\.)/.test(name))
         return "env";
@@ -29,17 +31,23 @@ export function maskLine(line: string, kind: FileKind): string | null {
         const m = line.match(/^(\s*Environment\s*=\s*)(.*)$/);
         if (!m)
             return null;
+        const toks = envTokens(m[2]);
         let masked = false;
-        // Tokens are KEY=value or "KEY=value with spaces"
-        const rest = m[2].replace(/"([A-Za-z_][A-Za-z0-9_.]*)=([^"]*)"|([A-Za-z_][A-Za-z0-9_.]*)=(\S*)/g,
-                                  (all, qkey, _qval, key) => {
-                                      const k = qkey ?? key;
-                                      if (!isSecretKey(k))
-                                          return all;
-                                      masked = true;
-                                      return qkey ? `"${k}=${MASK}"` : `${k}=${MASK}`;
-                                  });
-        return masked ? m[1] + rest : null;
+        let out = "";
+        let pos = 0;
+        for (const t of toks) {
+            out += m[2].slice(pos, t.start);
+            if (t.key && isSecretKey(t.key) && t.val.trim() !== "") {
+                masked = true;
+                const q = t.raw[0] === '"' || t.raw[0] === "'" ? t.raw[0] : "";
+                out += q ? `${q}${t.key}=${MASK}${q}` : `${t.key}=${MASK}`;
+            } else {
+                out += t.raw;
+            }
+            pos = t.end;
+        }
+        out += m[2].slice(pos);
+        return masked ? m[1] + out : null;
     }
     if (kind === "env") {
         const m = line.match(/^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/);

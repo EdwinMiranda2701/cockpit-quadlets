@@ -178,38 +178,46 @@ def classify_other(path, name):
     return "config"
 
 
-def walk(qdir):
-    """Find quadlet files like the generator does (recursively), without failing on unreadable data dirs."""
-    units, others, datadirs, unreadable = [], [], [], []
+def walk(qdir, unit_paths):
+    """Loose files at the quadlet root and in stack dirs (depth <= 1), plus app-data subdirs of stacks
+    (depth == 1) that hold no units. Never descends into app-data dirs: full_scan() already found units."""
+    others, datadirs, unreadable = [], [], []
 
-    def onerror(e):
-        unreadable.append(getattr(e, "filename", str(e)))
-
-    for root, dirs, files in os.walk(qdir, onerror=onerror):
-        dirs.sort()
-        rel_root = os.path.relpath(root, qdir)
-        depth = 0 if rel_root == "." else rel_root.count(os.sep) + 1
-        for f in sorted(files):
+    def scan_dir(path, depth):
+        try:
+            names = sorted(os.listdir(path))
+        except OSError as e:
+            unreadable.append(getattr(e, "filename", None) or path)
+            return
+        subdirs = []
+        for f in names:
+            full = os.path.join(path, f)
+            if os.path.isdir(full):
+                subdirs.append((f, full))
+                continue
             ext = f.rsplit(".", 1)[-1] if "." in f else ""
-            path = os.path.join(root, f)
-            if ext in QUADLET_EXTS and not f.startswith(".") and not is_masked(path):
-                units.append(path)
-            elif depth <= 1:  # only report loose files at the quadlet root or directly in a stack dir
-                others.append({"path": path, "name": f, "kind": classify_other(path, f)})
-        # Subdirs of a stack dir that hold no units are app data living inside the quadlet tree
-        if depth == 1:
-            for d in dirs:
-                if not d.endswith(".d"):
-                    datadirs.append(os.path.join(root, d))
+            if ext in QUADLET_EXTS and not f.startswith(".") and not is_masked(full):
+                continue
+            others.append({"path": full, "name": f, "kind": classify_other(full, f)})
+        if depth == 0:
+            for _, sub in subdirs:
+                if not os.path.islink(sub):
+                    scan_dir(sub, 1)
+        else:
+            for name, sub in subdirs:
+                if not name.endswith(".d"):
+                    datadirs.append(sub)
+
+    scan_dir(qdir, 0)
     # drop "data dirs" that turned out to contain units
-    datadirs = [d for d in datadirs if not any(u.startswith(d + os.sep) for u in units)]
-    return units, others, datadirs, unreadable
+    datadirs = [d for d in datadirs if not any(u.startswith(d + os.sep) for u in unit_paths)]
+    return others, datadirs, unreadable
 
 
-def generator_dryrun(menv):
+def generator_dryrun(menv, sc):
     """The real tree's generation, as the manager would produce it on the next reload."""
-    empty = {"path": None, "errors": {}, "noise": 0, "noiseDirs": [], "ok": False, "services": {},
-             "failure": None, "skipped": {}}
+    empty = {"path": None, "errors": {}, "noise": 0, "noiseDirs": [], "ok": False,
+             "failure": None, "loadErrors": [], "blocks": {}, "generation": None}
     try:
         gen = find_generator()
     except Failure as e:
@@ -226,28 +234,12 @@ def generator_dryrun(menv):
     for name, msg in parsed["convertErrors"]:
         errors.setdefault(name, []).append(msg)
     noise_dirs = sorted(set(d for d, _ in parsed["unreadable"]))
+    blocks = parse_dryrun_blocks(out)
+    prefixes = sorted([(d["dir"], "r%d:%s" % (d["root"], d["rel"])) for d in sc["dirs"]], key=lambda x: -len(x[0]))
+    cur_gen = generation(blocks, parsed, real_mapper(sc), prefixes)
     return {"path": gen, "rc": rc, "errors": errors, "noise": len(parsed["unreadable"]) + len(parsed["dropinDirErrors"]),
-            "noiseDirs": noise_dirs, "ok": rc == 0, "services": parse_dryrun(out), "failure": None,
-            "loadErrors": parsed["loadErrors"], "blocks": parse_dryrun_blocks(out)}
-
-
-def parse_dryrun(out):
-    """stdout is a series of `---name.service---` headers, each followed by the generated unit.
-    Returns {SourcePath: {service, deps}} with the dependencies quadlet resolved
-    (Network=x.network becomes Requires=x-network.service, Requires=a.container becomes a.service, ...)."""
-    services = {}
-    for m in re.finditer(r"^---(.+?)---\n(.*?)(?=^---.+?---$|\Z)", out, re.M | re.S):
-        name, body = m.group(1), m.group(2)
-        sections, _ = parse_unit(body)
-        src = first(sections, "Unit", "SourcePath")
-        if not src:
-            continue
-        deps = {}
-        for key in DEP_KEYS:
-            vals = [w for w in words(sections, "Unit", key) if w not in IMPLICIT_DEPS and w != name]
-            deps[key[0].lower() + key[1:]] = sorted(set(vals))
-        services[src] = {"service": name, "deps": deps}
-    return services
+            "noiseDirs": noise_dirs, "ok": rc == 0, "failure": None,
+            "loadErrors": parsed["loadErrors"], "blocks": blocks, "generation": cur_gen}
 
 
 def systemd_show(names):
@@ -473,6 +465,15 @@ def is_secret_key(key, value):
         and value.strip() not in ("", '""', "''") and not value.strip().startswith("${")
 
 
+def tildify(path, home):
+    base = (home or "").rstrip("/")
+    if not base:
+        return path
+    if path == base:
+        return "~"
+    return "~" + path[len(base):] if path.startswith(base + "/") else path
+
+
 def lints_for(u, sections, sec, mounts, files, ctx):
     """Problems worth pointing out. Each: {id, severity: danger|warning|info, title, detail, key, fix}."""
     out = []
@@ -506,8 +507,7 @@ def lints_for(u, sections, sec, mounts, files, ctx):
     # Plaintext secrets
     secret_keys = []
     for v in sections.get(sec, {}).get("Environment", []):
-        for item in re.findall(r'"[^"]*"|\S+', v):
-            item = item.strip('"')
+        for item in split_args(v, tolerant=True):
             if "=" in item:
                 k, val = item.split("=", 1)
                 if is_secret_key(k, val):
@@ -577,7 +577,7 @@ def lints_for(u, sections, sec, mounts, files, ctx):
             "The quadlet generator scans every directory under %s on each daemon-reload%s. Config backups and "
             "copies of the stack also pick up the data. Consider ~/.local/share/%s/ instead; this page doesn't "
             "move data for now: stop the services, move the directory and change the Volume= lines by hand."
-            % (qdir.replace(ctx["home"], "~"),
+            % (tildify(qdir, ctx["home"]),
                " and logs \"permission denied\" for files owned by container sub-UIDs" if noisy else "",
                u["stack"] or u["name"]),
             "Volume")
@@ -693,10 +693,13 @@ def stop_graph(services, show):
 
 
 def main():
-    home = os.path.expanduser("~")
+    try:
+        menv, provisional = manager_env(), False
+    except Failure:
+        menv, provisional = dict(os.environ), True  # read-only: shown, marked provisional
+    home = menv.get("HOME") or os.path.expanduser("~")
     qdir = os.environ.get("QUADLET_DIR") or os.path.join(
-        os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "containers", "systemd")
-    _, others, datadirs, unreadable = walk(qdir) if os.path.isdir(qdir) else ([], [], [], [])
+        menv.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "containers", "systemd")
 
     dir_cache = {}
 
@@ -708,13 +711,9 @@ def main():
                 dir_cache[d] = []
         return dir_cache[d]
 
-    try:
-        menv, provisional = manager_env(), False
-    except Failure:
-        menv, provisional = dict(os.environ), True  # read-only: shown, marked provisional
     sc = full_scan(menv)
     roots = sc["roots"]
-    gen = generator_dryrun(menv)
+    gen = generator_dryrun(menv, sc)
     blocks = gen.get("blocks", {})
     by_source = {}
     for svc, text in blocks.items():
@@ -725,8 +724,10 @@ def main():
 
     shown = [u for u in sc["units"] if u["state"] != "disabled" and not u["masked"] and
              (u["logical"] == qdir or u["logical"].startswith(qdir + "/"))]
+    unit_paths = [u["logical"] for u in shown]
+    others, datadirs, unreadable = walk(qdir, unit_paths) if os.path.isdir(qdir) else ([], [], [])
     ctx = {"selinux": selinux_mode(), "home": home, "quadletDir": qdir, "noiseDirs": gen["noiseDirs"],
-           "unitPaths": [u["logical"] for u in shown]}
+           "unitPaths": unit_paths}
     path_of = {u["path"]: u["logical"] for u in sc["units"]}
 
     units = []
@@ -836,10 +837,7 @@ def main():
     # The live manager against the current tree: changes made outside Cockpit that the next reload loads
     pending, live_error = {"pendingUnloads": [], "pendingSwitches": [], "pendingExternal": []}, None
     scan_notes = [n["message"] for n in sc["notes"]]
-    try:
-        cur_gen = real_generation(menv, sc)
-    except Failure:
-        cur_gen = None
+    cur_gen = gen["generation"]
     try:
         live = live_norm(live_generation(menv, sc), sc)
         if cur_gen is None:

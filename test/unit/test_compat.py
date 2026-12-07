@@ -11,7 +11,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import unittest
 
 LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "lib")

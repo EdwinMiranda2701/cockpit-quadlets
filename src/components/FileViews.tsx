@@ -12,6 +12,8 @@ import { Modal, ModalBody, ModalHeader } from "@patternfly/react-core/dist/esm/c
 import { Spinner } from "@patternfly/react-core/dist/esm/components/Spinner";
 import { Switch } from "@patternfly/react-core/dist/esm/components/Switch";
 import { ToggleGroup, ToggleGroupItem } from "@patternfly/react-core/dist/esm/components/ToggleGroup";
+import { Tooltip } from "@patternfly/react-core/dist/esm/components/Tooltip";
+import { Flex } from "@patternfly/react-core/dist/esm/layouts/Flex";
 import { Stack } from "@patternfly/react-core/dist/esm/layouts/Stack";
 
 import cockpit from 'cockpit';
@@ -149,31 +151,46 @@ export const MaskedDiff = ({ oldText, newText, kind, same }: { oldText: string, 
     );
 };
 
-export const BackupView = ({ backup, current }: { backup: string, current: string }) => {
+export const BackupView = ({ backup, current, onRestore }: { backup: string, current: string, onRestore?: () => void }) => {
     const { rev } = useApp();
     const [mode, setMode] = useState<"diff" | "full">("diff");
     const state = useText(() => Promise.all([readFile(backup), readFile(current)]).then(([a, b]) => JSON.stringify([a, b])),
                           backup + current, undefined, rev);
     let body;
+    let disabledReason: string | null = null;
     if (state.error || state.value === undefined)
         body = <Text state={state} />;
     else {
         const [a, b] = JSON.parse(state.value!) as [string | null, string | null];
+        if (a === null)
+            disabledReason = "Backup file no longer exists";
+        else if (b === null)
+            disabledReason = "Current file no longer exists";
+        else if (a === b)
+            disabledReason = "Backup is identical to the current file";
         body = mode === "diff" ? <MaskedDiff oldText={a ?? ""} newText={b ?? ""} kind={fileKind(current)} /> : <MaskedText text={a ?? ""} kind={fileKind(current)} />;
     }
+    const restoreBtn = onRestore && state.value !== undefined && !state.error && (
+        <Button variant="secondary" size="sm" isAriaDisabled={!!disabledReason} onClick={disabledReason ? undefined : onRestore}>
+            Restore…
+        </Button>
+    );
     return (
         <Stack hasGutter>
-            <ToggleGroup aria-label="Backup view" isCompact>
-                <ToggleGroupItem text="Changes since this backup" isSelected={mode === "diff"} onChange={() => setMode("diff")} />
-                <ToggleGroupItem text="Backup content" isSelected={mode === "full"} onChange={() => setMode("full")} />
-            </ToggleGroup>
+            <Flex alignItems={{ default: "alignItemsCenter" }} justifyContent={{ default: "justifyContentSpaceBetween" }}>
+                <ToggleGroup aria-label="Backup view" isCompact>
+                    <ToggleGroupItem text="Changes since this backup" isSelected={mode === "diff"} onChange={() => setMode("diff")} />
+                    <ToggleGroupItem text="Backup content" isSelected={mode === "full"} onChange={() => setMode("full")} />
+                </ToggleGroup>
+                {restoreBtn && (disabledReason ? <Tooltip content={disabledReason}>{restoreBtn}</Tooltip> : restoreBtn)}
+            </Flex>
             {body}
         </Stack>
     );
 };
 
 /* A file opened from a list: plain view, or a diff when it is a backup of another file */
-export interface OpenFile { path: string; title: string; backupOf?: string | null; onEdit?: () => void }
+export interface OpenFile { path: string; title: string; backupOf?: string | null; onEdit?: () => void; onRestore?: () => void }
 
 export const FileModal = ({ file, onClose }: { file: OpenFile | null, onClose: () => void }) => (
     <Modal isOpen={!!file} onClose={onClose} variant="large" aria-label={file?.title ?? "File"}>
@@ -186,7 +203,12 @@ export const FileModal = ({ file, onClose }: { file: OpenFile | null, onClose: (
                          )} />
         )}
         <ModalBody>
-            {file && (file.backupOf ? <BackupView backup={file.path} current={file.backupOf} /> : <FileView path={file.path} />)}
+            {file && (file.backupOf
+                ? (
+                    <BackupView backup={file.path} current={file.backupOf}
+                        {...file.onRestore && { onRestore: () => { const restore = file.onRestore!; onClose(); restore() } }} />
+                )
+                : <FileView path={file.path} />)}
         </ModalBody>
     </Modal>
 );

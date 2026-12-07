@@ -30,7 +30,7 @@ import { EmptyStatePanel } from "cockpit-components-empty-state.tsx";
 import * as timeformat from 'timeformat';
 
 import { containerHealth, healthOf } from '../lib/backend';
-import { plural } from '../lib/format';
+import { plural, tildify } from '../lib/format';
 import { hostNotices, stackGroup, stackHref, stackLabel, unitHref } from '../lib/model';
 import type { HostNotice, Stack, StackGroup, UnitUpdate } from '../lib/model';
 import type { Inventory, Unit } from '../lib/types';
@@ -424,7 +424,7 @@ export const Overview = ({ inventory, stacks, updates, updatesState, onCheckUpda
         <>
             <PageHeader title="Quadlets"
                         meta={<>
-                            <span className="quadlet-mono">{inventory.quadletDir.replace(inventory.home, "~")}</span>
+                            <span className="quadlet-mono">{tildify(inventory.quadletDir, inventory.home)}</span>
                             {" · user scope"}
                             {checked && (
                                 <>

@@ -149,11 +149,11 @@ def qualified_tag(name):
     return found[0] if len(found) == 1 else None
 
 
-def kube_update_note(sc):
+def kube_update_note(sc, qdir=None):
     files = kube_sources(sc)
     if not files:
         return None
-    qdir = quadlet_dir()
+    qdir = qdir or quadlet_dir()
     shown = [os.path.relpath(f, qdir) if f.startswith(qdir + "/") else f for f in files]
     return ("Kube units are present (%s). Their YAML isn't inspected, so a pod using one of these images isn't "
             "restarted; restart it yourself." % ", ".join(shown))
@@ -377,7 +377,7 @@ def _update(req):
                       "was changed." % (", ".join(restart_req), ", ".join(extra)))
 
     notes = []
-    kube = kube_update_note(sc)
+    kube = kube_update_note(sc, quadlet_dir(menv))
     if kube:
         notes.append(kube)
 

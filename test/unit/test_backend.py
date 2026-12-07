@@ -470,6 +470,8 @@ class Lock(Env):
         finally:
             child.kill()
             child.wait()
+            if child.stdout:
+                child.stdout.close()
         with ed["host_lock"]("test"):
             with ed["host_lock"]("nested"):  # re-entrant: update.py calls op_apply
                 pass
@@ -1827,6 +1829,101 @@ class DigestVersion(unittest.TestCase):
         r, heads = self.check("3.20.6", cache, tags_error="tags/list HTTP 500")
         self.assertIsNone(r["current"])
         self.assertEqual(cache, {})
+
+
+class HelperFixes(Env):
+    def test_plaintext_secret_lint_handles_single_and_midword_quotes(self):
+        ns = load("quadlet.py", "refs.py", "helper.py")
+        u = {"type": "container", "generatorErrors": [], "stack": "app", "name": "app"}
+        sections = {"Container": {"Environment": [
+            "'PASSWORD=my secret'",
+            'DB_PASSWORD="other secret" USER=alice',
+            'API_KEY="unclosed secret',
+        ]}}
+        ctx = {"selinux": "disabled", "home": os.environ["HOME"], "quadletDir": self.qdir,
+               "noiseDirs": [], "unitPaths": []}
+        lints = ns["lints_for"](u, sections, "Container", [], [], ctx)
+        sec_lint = [l for l in lints if l["id"] == "plaintext-secret"]
+        self.assertEqual(len(sec_lint), 1)
+        self.assertEqual(sec_lint[0]["fix"]["toSecret"], ["API_KEY", "DB_PASSWORD", "PASSWORD"])
+
+    def test_walk_does_not_descend_into_app_data_dirs(self):
+        ns = load("quadlet.py", "refs.py", "helper.py")
+        write(self.qdir + "/app/app.container", "[Container]\nImage=docker.io/library/alpine:3\n")
+        write(self.qdir + "/app/data/deep/secret.txt", "nested")
+        write(self.qdir + "/app/nested/sub/unit.container", "[Container]\nImage=docker.io/library/alpine:3\n")
+        # Make app/data/deep unreadable: walk() must not descend into depth >= 2, so unreadable stays empty
+        deep = self.qdir + "/app/data/deep"
+        os.chmod(deep, 0)
+        try:
+            unit_paths = [self.qdir + "/app/app.container", self.qdir + "/app/nested/sub/unit.container"]
+            others, datadirs, unreadable = ns["walk"](self.qdir, unit_paths)
+            self.assertEqual(unreadable, [])
+            self.assertEqual(datadirs, [self.qdir + "/app/data"])
+            self.assertEqual(others, [])
+        finally:
+            os.chmod(deep, 0o755)
+
+    def test_quadlet_dir_prefers_manager_env_over_process_env(self):
+        ed = load("quadlet.py", "refs.py", "edit.py")
+        os.environ.pop("QUADLET_DIR", None)
+        os.environ["XDG_CONFIG_HOME"] = "/from/process"
+        self.assertEqual(ed["quadlet_dir"]({"XDG_CONFIG_HOME": "/from/manager", "HOME": "/home/m"}),
+                         "/from/manager/containers/systemd")
+        self.assertEqual(ed["quadlet_dir"]({"HOME": "/home/m"}),
+                         "/home/m/.config/containers/systemd")
+
+    def test_updates_write_json_cleans_tmp_on_error(self):
+        ns = load("updates.py")
+        target = os.path.join(self.tmp, "cache", "out.json")
+        ns["write_json"](target, {"ok": True})
+        self.assertEqual(json.loads(read(target)), {"ok": True})
+        with self.assertRaises(TypeError):
+            ns["write_json"](target, {"bad": object()})
+        leftover = [f for f in os.listdir(os.path.dirname(target)) if f.endswith(".tmp")]
+        self.assertEqual(leftover, [])
+
+    def test_write_atomic_and_copy_backup_modes(self):
+        ed = load("quadlet.py", "refs.py", "edit.py")
+        p = os.path.join(self.qdir, "s", "app.container")
+        os.makedirs(os.path.dirname(p))
+        ed["write_atomic"](p, "[Container]\nImage=alpine:3\n", 0o600)
+        self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+        os.chmod(p, 0o644)
+        b = p + ".before-secrets-20261207T000000Z"
+        ed["copy_backup"](p, b, 0o600)
+        self.assertEqual(os.stat(b).st_mode & 0o777, 0o600)
+        self.assertEqual(read(b), read(p))
+        with self.assertRaises(FileExistsError):
+            ed["copy_backup"](p, b, 0o600)
+
+    def test_registry_refuses_basic_auth_over_http_realm(self):
+        ns = load("updates.py")
+        reg = ns["Registry"]()
+        reg.auths = {"registry.example.com": {"username": "u", "password": "p"}}
+        with self.assertRaisesRegex(ns["RegistryError"], "non-HTTPS"):
+            reg._authenticate("registry.example.com", "org/app",
+                              'Bearer realm="http://auth.example.com/token",service="reg"')
+        with self.assertRaisesRegex(ns["RegistryError"], "unsupported auth realm scheme"):
+            reg._authenticate("registry.example.com", "org/app",
+                              'Bearer realm="file:///etc/passwd",service="reg"')
+        # HTTPS -> HTTP downgrade on the same host must also strip Authorization
+        import urllib.request
+        req = urllib.request.Request("https://auth.example.com/token", headers={"Authorization": "Basic abc"})
+        redir = ns["_Redirect"]().redirect_request(req, None, 302, "Found", {}, "http://auth.example.com/token")
+        self.assertFalse(redir.has_header("Authorization"))
+        same_https = ns["_Redirect"]().redirect_request(req, None, 302, "Found", {}, "https://auth.example.com/v2/token")
+        self.assertEqual(same_https.get_header("Authorization"), "Basic abc")
+
+    def test_tildify_and_normalize_image_edge_cases(self):
+        ns = load("quadlet.py", "refs.py", "helper.py")
+        self.assertEqual(ns["tildify"]("/home/ed/.config/containers/systemd", "/home/ed"), "~/.config/containers/systemd")
+        self.assertEqual(ns["tildify"]("/home/ed", "/home/ed"), "~")
+        self.assertEqual(ns["tildify"]("/home/edward/data", "/home/ed"), "/home/edward/data")
+        self.assertEqual(ns["tildify"]("/etc/foo", "/"), "/etc/foo")
+        self.assertEqual(ns["normalize_image"]("$MY_IMAGE"), "$MY_IMAGE")
+        self.assertEqual(ns["normalize_image"]("app.image"), "app.image")
+        self.assertEqual(ns["normalize_image"]("postgres:16"), "docker.io/library/postgres:16")
 
 
 class NormTags(dict):

@@ -15,72 +15,29 @@ if [[ ! -d "$REPO_DIR" ]]; then
     exit 1
 fi
 
+shopt -s nullglob
+RPMS=("$REPO_DIR"/*.rpm)
+shopt -u nullglob
+
+if [[ ${#RPMS[@]} -eq 0 ]]; then
+    if [[ "${ALLOW_EMPTY:-0}" == "1" ]]; then
+        echo "No RPMs found in $REPO_DIR; creating empty repository (ALLOW_EMPTY=1)." >&2
+    else
+        echo "No RPMs found in $REPO_DIR; refusing to build an empty repository (set ALLOW_EMPTY=1 to override)." >&2
+        exit 1
+    fi
+fi
+
 PKGS=(createrepo_c)
 if [[ -n "${GPG_PRIVATE_KEY:-}" ]]; then
     PKGS+=(rpm-sign gnupg2)
 fi
 dnf -y -q install "${PKGS[@]}" >/dev/null
 
-shopt -s nullglob
-RPMS=("$REPO_DIR"/*.rpm)
-shopt -u nullglob
-
-if [[ ${#RPMS[@]} -eq 0 ]]; then
-    echo "No RPMs found in $REPO_DIR; creating empty repository." >&2
-fi
-
-GNUPGHOME=""
-PASS_FILE=""
-cleanup() {
-    if [[ -n "$GNUPGHOME" ]]; then
-        rm -rf "$GNUPGHOME"
-    fi
-    if [[ -n "$PASS_FILE" ]]; then
-        rm -f "$PASS_FILE"
-    fi
-}
-trap cleanup EXIT
-
 if [[ -n "${GPG_PRIVATE_KEY:-}" ]]; then
-    GNUPGHOME="$(mktemp -d)"
-    chmod 700 "$GNUPGHOME"
-    export GNUPGHOME
-
-    printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import >/dev/null 2>&1
-    KEY_FPR="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
-    if [[ -z "$KEY_FPR" ]]; then
-        echo "Failed to import GPG secret key." >&2
-        exit 1
-    fi
-
-    PUBKEY_TMP="$GNUPGHOME/pubkey.asc"
-    gpg --batch --armor --export "$KEY_FPR" > "$PUBKEY_TMP"
-    rpm --import "$PUBKEY_TMP"
-
-    if [[ -n "${EXPORT_PUBKEY_PATH:-}" ]]; then
-        cp "$PUBKEY_TMP" "$EXPORT_PUBKEY_PATH"
-    fi
-
-    GPG_PASS_ARGS=(--pinentry-mode loopback)
-    RPM_PASS_OPTS="--pinentry-mode loopback"
-    if [[ -n "${GPG_PASSPHRASE:-}" ]]; then
-        PASS_FILE="$(mktemp)"
-        chmod 600 "$PASS_FILE"
-        printf '%s' "$GPG_PASSPHRASE" > "$PASS_FILE"
-        GPG_PASS_ARGS+=(--passphrase-file "$PASS_FILE")
-        RPM_PASS_OPTS+=" --passphrase-file $PASS_FILE"
-    else
-        GPG_PASS_ARGS+=(--passphrase "")
-        RPM_PASS_OPTS+=" --passphrase ''"
-    fi
-
-    cat > "$HOME/.rpmmacros" <<EOF
-%_signature gpg
-%_gpg_path $GNUPGHOME
-%_gpg_name $KEY_FPR
-%_gpg_digest_algo sha256
-%__gpg_sign_cmd %{__gpg} gpg --batch --no-verbose --no-armor $RPM_PASS_OPTS --no-secmem-warning -u "%{_gpg_name}" -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}
-EOF
+    # shellcheck source=gpg-setup.sh
+    source "$(dirname "${BASH_SOURCE[0]}")/gpg-setup.sh"
+    gpg_setup_init
 
     for rpm_file in "${RPMS[@]}"; do
         if ! rpm --checksig "$rpm_file" 2>/dev/null | grep -q 'signatures OK'; then

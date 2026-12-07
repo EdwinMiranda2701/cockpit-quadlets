@@ -22,6 +22,7 @@ import { useDialogs } from "dialogs.jsx";
 import { errorMessage } from '../lib/backend';
 import { EditError, applyChange, validateChange } from '../lib/edit';
 import type { ApplyResult, Change, Validation } from '../lib/edit';
+import { tildify } from '../lib/format';
 import type { Plan } from '../lib/plans';
 import { fileKind } from '../lib/secrets';
 import type { Inventory } from '../lib/types';
@@ -42,7 +43,7 @@ export const ErrorAlert = ({ error, title }: { error: Err, title?: string }) => 
 const shortPath = (p: string, quadletDir: string, home: string) =>
     quadletDir && p.startsWith(quadletDir + "/")
         ? p.slice(quadletDir.length + 1)
-        : p.startsWith(home + "/") ? "~" + p.slice(home.length) : p;
+        : tildify(p, home);
 
 /* Non-diff operations only (stops, secrets, renames, chmods, unlinks); file edits speak for themselves in the diff */
 const ChangeSummary = ({ change, quadletDir, home }: { change: Change, quadletDir: string, home: string }) => {
@@ -239,7 +240,14 @@ export const ChangeDialog = ({ title, build, form, formValid = true, reviewLabel
                     }
                     Dialogs.close();
                     toast(plan.successText, "success",
-                          res.backups.length > 0 ? <>Backup: <span className="quadlet-mono">{res.backups.map(b => b.replace(/^.*\//, "")).join(", ")}</span></> : undefined);
+                          res.backups.length > 0
+                              ? (
+                                  <>
+                                      {plan.change.label === "secrets" ? "Backup (0600; holds old plaintext values until deleted): " : "Backup: "}
+                                      <span className="quadlet-mono">{res.backups.map(b => b.replace(/^.*\//, "")).join(", ")}</span>
+                                  </>
+                              )
+                              : undefined);
                     plan.after?.();
                 })
                 .catch(e => {

@@ -3,13 +3,10 @@
 # generator is installed) and the resolver's view must match: which units generate, the merged [X-<Type>]
 # entries, the mounts. The expected values are also written out, so the tests mean something without podman.
 
-import errno
-import json
 import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import textwrap
 import time
@@ -20,7 +17,11 @@ GEN = next((g for g in ("/usr/libexec/podman/quadlet",) if os.access(g, os.X_OK)
 
 
 def load(*names):
-    src = "AS_LIBRARY = True\n" + "\n".join(open(os.path.join(LIB, n)).read() for n in names)
+    parts = []
+    for n in names:
+        with open(os.path.join(LIB, n), encoding="utf-8") as f:
+            parts.append(f.read())
+    src = "AS_LIBRARY = True\n" + "\n".join(parts)
     ns = {"__name__": "quadlets_test"}
     exec(compile(src, "+".join(names), "exec"), ns)
     return ns

@@ -5,6 +5,7 @@
  * plus the anonymous volumes the running container has that no entry asks for (an image's VOLUME).
  */
 
+import { tildify } from './format';
 import type { Inventory, Unit } from './types';
 
 export interface MountRow {
@@ -52,7 +53,7 @@ export const mountRows = (u: Unit, inv: Pick<Inventory, "quadletDir" | "home"> &
     const stackDir = inv.quadletDir + "/" + (u.stack ? u.stack + "/" : "");
     const short = (path: string) => {
         const isDir = u.files.some(f => f.path === path && f.isDir);
-        return (path.startsWith(stackDir) ? path.slice(stackDir.length) : path.replace(inv.home, "~")) + (isDir && !path.endsWith("/") ? "/" : "");
+        return (path.startsWith(stackDir) ? path.slice(stackDir.length) : tildify(path, inv.home)) + (isDir && !path.endsWith("/") ? "/" : "");
     };
     const rows: MountRow[] = [];
     for (const m of u.mounts) {

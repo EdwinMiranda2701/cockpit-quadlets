@@ -89,6 +89,31 @@ export function editPlan(path: string, units: Unit[], original: string, content:
     };
 }
 
+export async function restorePlan(backupPath: string, targetPath: string, units: Unit[], labelText: string): Promise<Plan> {
+    const [backupContent, original] = await Promise.all([read(backupPath), read(targetPath)]);
+    const name = baseOf(targetPath);
+    const dropin = !units.some(u => u.path === targetPath);
+    const notes: string[] = [];
+    if (dropin && units.length > 1)
+        notes.push(`This drop-in applies to ${units.map(u => u.file).join(", ")}; the review checks each of them.`);
+    const isSecretsBackup = /\.before-secrets(?:-|$)/i.test(baseOf(backupPath));
+    if (isSecretsBackup)
+        notes.push("This backup was saved before moving passwords to podman secrets; restoring it puts the plaintext values back in the file and sets its mode to 0600.");
+    return {
+        title: `Restore ${name}`,
+        summary: `Replaces ${name} with the contents of ${labelText}. The current file is kept as a new backup.`,
+        change: {
+            label: "restore",
+            files: [{ path: targetPath, original, content: backupContent }],
+            ...isSecretsBackup && { chmods: [{ path: targetPath, mode: "600" }] },
+        },
+        actions: serviceActions(units),
+        notes,
+        successText: `Restored ${name}`,
+        applyLabel: "Restore",
+    };
+}
+
 /* ---------- hold ---------- */
 
 /* Pull=never in the unit file: its winning Pull= line, or a new line after Image=. Unhold removes every
@@ -136,7 +161,7 @@ export async function holdPlan(unit: Unit, hold: boolean): Promise<Plan> {
 
 /* ---------- check fixes ---------- */
 
-export interface SecretChoice { unit: Unit; variable: string; value: string; name: string }
+export interface SecretChoice { unit: Unit; variable: string; value: string; raw?: string; unbalanced?: boolean; name: string }
 
 // Default name: <unit>-<variable>, lower case, e.g. forgejo-db-mysql-root-password
 export const defaultSecretName = (unit: Unit, variable: string) =>
@@ -153,15 +178,24 @@ export async function findSecrets(units: Unit[]): Promise<SecretChoice[]> {
         for (const e of t.find("Container", "Environment"))
             for (const tok of envTokens(e.value))
                 if (vars.includes(tok.key) && !out.some(s => s.unit === u && s.variable === tok.key)) {
-                    const same = out.find(s => s.value === tok.val);
-                    out.push({ unit: u, variable: tok.key, value: tok.val, name: same?.name ?? defaultSecretName(u, tok.key) });
+                    const same = !tok.unbalanced ? out.find(s => !s.unbalanced && s.value === tok.val) : undefined;
+                    out.push({
+                        unit: u,
+                        variable: tok.key,
+                        value: tok.val,
+                        raw: tok.raw,
+                        unbalanced: tok.unbalanced,
+                        name: same?.name ?? defaultSecretName(u, tok.key),
+                    });
                 }
     }
     return out;
 }
 
-export function secretProblem(value: string): string | null {
-    if (/[%\\$]/.test(value))
+export function secretProblem(value: string, opts?: { raw?: string | undefined; unbalanced?: boolean | undefined }): string | null {
+    if (opts?.unbalanced)
+        return "has an unclosed quote; move it by hand";
+    if (/[%\\$]/.test(value) || (opts?.raw && /\\/.test(opts.raw)))
         return "contains %, \\ or $, which systemd or quadlet interpret; move it by hand";
     if (/[\r\n]/.test(value))
         return "contains a line break";
@@ -185,7 +219,8 @@ async function secretsChange(choices: SecretChoice[]): Promise<Change> {
             // The values were read when the form opened. The file is read again here, and its assignment is
             // what gets removed, so it must still hold the value that becomes the secret.
             for (const tok of moved) {
-                if (list.find(c => c.variable === tok.key)!.value !== tok.val)
+                const choice = list.find(c => c.variable === tok.key)!;
+                if (tok.unbalanced || choice.value !== tok.val || (choice.raw !== undefined && choice.raw !== tok.raw))
                     throw new Error(`${unit.file}: ${tok.key} changed since this form was opened. Close it and open it again.`);
                 found.add(tok.key);
             }
@@ -220,7 +255,7 @@ async function secretsChange(choices: SecretChoice[]): Promise<Change> {
 export async function secretsPlan(choices: SecretChoice[], inventory: Inventory): Promise<Plan> {
     const values = new Map<string, string>();
     for (const c of choices) {
-        const p = secretProblem(c.value);
+        const p = secretProblem(c.value, c);
         if (p)
             throw new Error(`${c.unit.name} ${c.variable} ${p}`);
         if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(c.name))
@@ -236,7 +271,7 @@ export async function secretsPlan(choices: SecretChoice[], inventory: Inventory)
         summary: "Each value is passed to podman secret create on stdin, then the Environment= assignment is replaced by Secret=NAME,type=env,target=VAR. The container sees the same variable.",
         change: await secretsChange(choices),
         actions: serviceActions(affected.filter(u => units.includes(u))),
-        notes: [],
+        notes: ["Each edited unit file keeps a mode 0600 backup that still contains the old plaintext values until you delete it."],
         successText: `Moved ${choices.length} ${choices.length === 1 ? "value" : "values"} to podman secrets`,
     };
 }

@@ -138,9 +138,18 @@ def read_json(path, default):
 def write_json(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = "%s.%d.tmp" % (path, os.getpid())
-    with open(tmp, "w") as f:
-        json.dump(data, f)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w") as f:
+            json.dump(data, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.lexists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 # ---------- credentials (containers-auth.json(5)) ----------
@@ -189,11 +198,15 @@ def basic_for(auths, registry, repo):
 
 class _Redirect(urllib.request.HTTPRedirectHandler):
     # Blob downloads redirect to S3/CDN URLs that carry their own signature; sending our registry
-    # token there makes S3 reject the request ("only one auth mechanism allowed").
+    # token there makes S3 reject the request ("only one auth mechanism allowed"). Also strip
+    # Authorization on an HTTPS -> HTTP downgrade redirect even on the same host.
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = urllib.request.HTTPRedirectHandler.redirect_request(self, req, fp, code, msg, headers, newurl)
-        if new is not None and urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
-            new.remove_header("Authorization")
+        if new is not None:
+            old_u = urllib.parse.urlsplit(req.full_url)
+            new_u = urllib.parse.urlsplit(newurl)
+            if new_u.netloc != old_u.netloc or (old_u.scheme.lower() == "https" and new_u.scheme.lower() != "https"):
+                new.remove_header("Authorization")
         return new
 
 
@@ -205,55 +218,78 @@ class Registry:
         self.blocked = set()  # registries that answered 429
         self.lock = threading.Lock()
         self.tag_cache = {}
-        self.tag_locks = collections.defaultdict(threading.Lock)
+        self.tag_locks = {}
+        self.auth_locks = {}
+        self.config_locks = {}
+
+    def _key_lock(self, table, key):
+        with self.lock:
+            lk = table.get(key)
+            if lk is None:
+                lk = table[key] = threading.Lock()
+            return lk
 
     @staticmethod
     def base(registry):
         return "https://" + ("registry-1.docker.io" if registry == "docker.io" else registry)
 
-    def _authenticate(self, registry, repo, challenge):
-        scheme, _, params = challenge.partition(" ")
-        basic = basic_for(self.auths, registry, repo)
-        if scheme.lower() == "basic":
-            if not basic:
-                raise RegistryError("%s: login required (podman login %s)" % (registry, registry))
-            self.tokens[(registry, repo)] = basic
-            return
-        if scheme.lower() != "bearer":
-            raise RegistryError("%s: unsupported auth challenge %r" % (registry, scheme))
-        p = dict(re.findall(r'(\w+)="([^"]*)"', params))
-        if not p.get("realm"):
-            raise RegistryError("%s: auth challenge without realm" % registry)
-        query = {"scope": "repository:%s:pull" % repo}
-        if p.get("service"):
-            query["service"] = p["service"]
-        headers = {"User-Agent": UA}
-        if basic:
-            headers["Authorization"] = basic
-        url = p["realm"] + ("&" if "?" in p["realm"] else "?") + urllib.parse.urlencode(query)
-        try:
-            with self.opener.open(urllib.request.Request(url, headers=headers), timeout=TIMEOUT) as r:
-                data = json.loads(r.read().decode())
-        except urllib.error.HTTPError as e:
-            e.close()
-            raise RegistryError("%s: token request failed (HTTP %d)%s" % (
-                registry, e.code, "" if basic else "; try podman login " + registry))
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            raise RegistryError("%s: token request failed: %s" % (registry, getattr(e, "reason", e)))
-        token = data.get("token") or data.get("access_token")
-        if not token:
-            raise RegistryError("%s: token response without a token" % registry)
-        self.tokens[(registry, repo)] = "Bearer " + token
+    def _authenticate(self, registry, repo, challenge, prev_auth=None):
+        with self._key_lock(self.auth_locks, (registry, repo)):
+            with self.lock:
+                cur = self.tokens.get((registry, repo))
+            if cur is not None and cur != prev_auth:
+                return
+            scheme, _, params = challenge.partition(" ")
+            basic = basic_for(self.auths, registry, repo)
+            if scheme.lower() == "basic":
+                if not basic:
+                    raise RegistryError("%s: login required (podman login %s)" % (registry, registry))
+                with self.lock:
+                    self.tokens[(registry, repo)] = basic
+                return
+            if scheme.lower() != "bearer":
+                raise RegistryError("%s: unsupported auth challenge %r" % (registry, scheme))
+            p = dict(re.findall(r'(\w+)="([^"]*)"', params))
+            realm = p.get("realm")
+            if not realm:
+                raise RegistryError("%s: auth challenge without realm" % registry)
+            scheme_realm = urllib.parse.urlsplit(realm).scheme.lower()
+            if scheme_realm not in ("http", "https"):
+                raise RegistryError("%s: unsupported auth realm scheme %r" % (registry, scheme_realm))
+            if basic and scheme_realm != "https":
+                raise RegistryError("%s: refusing to send credentials to non-HTTPS auth realm %s" % (registry, realm))
+            query = {"scope": "repository:%s:pull" % repo}
+            if p.get("service"):
+                query["service"] = p["service"]
+            headers = {"User-Agent": UA}
+            if basic:
+                headers["Authorization"] = basic
+            url = realm + ("&" if "?" in realm else "?") + urllib.parse.urlencode(query)
+            try:
+                with self.opener.open(urllib.request.Request(url, headers=headers), timeout=TIMEOUT) as r:
+                    data = json.loads(r.read().decode())
+            except urllib.error.HTTPError as e:
+                e.close()
+                raise RegistryError("%s: token request failed (HTTP %d)%s" % (
+                    registry, e.code, "" if basic else "; try podman login " + registry))
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                raise RegistryError("%s: token request failed: %s" % (registry, getattr(e, "reason", e)))
+            token = data.get("token") or data.get("access_token")
+            if not token:
+                raise RegistryError("%s: token response without a token" % registry)
+            with self.lock:
+                self.tokens[(registry, repo)] = "Bearer " + token
 
     def call(self, registry, repo, url, method="GET", accept=None):
         """-> (status, headers, body). Raises RegistryError on network errors and 429."""
         for attempt in (0, 1):
-            if registry in self.blocked:
-                raise RegistryError("%s: rate limited (429)" % registry)
+            with self.lock:
+                if registry in self.blocked:
+                    raise RegistryError("%s: rate limited (429)" % registry)
+                auth = self.tokens.get((registry, repo))
             headers = {"User-Agent": UA}
             if accept:
                 headers["Accept"] = accept
-            auth = self.tokens.get((registry, repo))
             if auth:
                 headers["Authorization"] = auth
             req = urllib.request.Request(url, headers=headers, method=method)
@@ -263,7 +299,7 @@ class Registry:
             except urllib.error.HTTPError as e:
                 e.close()
                 if e.code == 401 and attempt == 0 and e.headers.get("WWW-Authenticate"):
-                    self._authenticate(registry, repo, e.headers["WWW-Authenticate"])
+                    self._authenticate(registry, repo, e.headers["WWW-Authenticate"], auth)
                     continue
                 if e.code == 429:
                     with self.lock:
@@ -291,7 +327,7 @@ class Registry:
 
     def tags(self, registry, repo):
         key = (registry, repo)
-        with self.tag_locks[key]:
+        with self._key_lock(self.tag_locks, key):
             if key not in self.tag_cache:
                 self.tag_cache[key] = self._tags(registry, repo)
             return self.tag_cache[key]
@@ -313,31 +349,32 @@ class Registry:
     def config(self, registry, repo, digest, arch, cache):
         """Labels/env/created of the host-platform image behind a tag digest (cached by digest)."""
         key = "%s/%s@%s" % (registry, repo, digest)
-        if key in cache:
-            return cache[key]
-        base = self.base(registry)
-        manifest = self._json(registry, repo, "%s/v2/%s/manifests/%s" % (base, repo, digest), MANIFEST_ACCEPT)
-        if "manifests" in manifest:  # index / manifest list: pick the host platform, skip attestations
-            goarch, variant = arch
-            entries = [m for m in manifest["manifests"]
-                       if (m.get("platform") or {}).get("os") == "linux"
-                       and (m.get("platform") or {}).get("architecture") == goarch]
-            entries.sort(key=lambda m: (m["platform"].get("variant") or variant) != variant)
-            real = [m for m in manifest["manifests"] if (m.get("platform") or {}).get("os") != "unknown"]
-            if not entries and len(real) == 1:
-                entries = real
-            if not entries:
-                raise RegistryError("%s/%s: no linux/%s image" % (registry, repo, goarch))
-            manifest = self._json(registry, repo, "%s/v2/%s/manifests/%s" % (base, repo, entries[0]["digest"]),
-                                  MANIFEST_ACCEPT)
-        cfg_digest = (manifest.get("config") or {}).get("digest")
-        if not cfg_digest:
-            raise RegistryError("%s/%s: unsupported manifest format" % (registry, repo))
-        cfg = self._json(registry, repo, "%s/v2/%s/blobs/%s" % (base, repo, cfg_digest))
-        c = cfg.get("config") or {}
-        result = {"labels": c.get("Labels") or {}, "env": c.get("Env") or [], "created": cfg.get("created")}
-        cache[key] = result
-        return result
+        with self._key_lock(self.config_locks, key):
+            if key in cache:
+                return cache[key]
+            base = self.base(registry)
+            manifest = self._json(registry, repo, "%s/v2/%s/manifests/%s" % (base, repo, digest), MANIFEST_ACCEPT)
+            if "manifests" in manifest:  # index / manifest list: pick the host platform, skip attestations
+                goarch, variant = arch
+                entries = [m for m in manifest["manifests"]
+                           if (m.get("platform") or {}).get("os") == "linux"
+                           and (m.get("platform") or {}).get("architecture") == goarch]
+                entries.sort(key=lambda m: (m["platform"].get("variant") or variant) != variant)
+                real = [m for m in manifest["manifests"] if (m.get("platform") or {}).get("os") != "unknown"]
+                if not entries and len(real) == 1:
+                    entries = real
+                if not entries:
+                    raise RegistryError("%s/%s: no linux/%s image" % (registry, repo, goarch))
+                manifest = self._json(registry, repo, "%s/v2/%s/manifests/%s" % (base, repo, entries[0]["digest"]),
+                                      MANIFEST_ACCEPT)
+            cfg_digest = (manifest.get("config") or {}).get("digest")
+            if not cfg_digest:
+                raise RegistryError("%s/%s: unsupported manifest format" % (registry, repo))
+            cfg = self._json(registry, repo, "%s/v2/%s/blobs/%s" % (base, repo, cfg_digest))
+            c = cfg.get("config") or {}
+            result = {"labels": c.get("Labels") or {}, "env": c.get("Env") or [], "created": cfg.get("created")}
+            cache[key] = result
+            return result
 
     def _json(self, registry, repo, url, accept=None):
         code, _, body = self.call(registry, repo, url, "GET", accept)
@@ -547,13 +584,17 @@ def check_image(reg, item, img, arch, cfg_cache, tag_cache=None):
             # A digest found under a tag keeps that version even after the tag moves on, so the answer is
             # kept; "not found" too, but only after a search that had candidates to look at
             keys = ["%s/%s@%s" % (registry, repo, d) for d in sorted(local_digests)]
-            known = [tag_cache[k] for k in keys if k in tag_cache]
+            # Registry always provides .lock; the fallback is only for single-threaded test fakes
+            cache_lock = getattr(reg, "lock", None) or threading.Lock()
+            with cache_lock:
+                known = [tag_cache[k] for k in keys if k in tag_cache]
             if known:
                 return next((t for t in known if t), None)
             t = digest_tag(local_digests, LOCAL_SCAN_LIMIT)
             if t or within:
-                for k in keys:
-                    tag_cache[k] = t
+                with cache_lock:
+                    for k in keys:
+                        tag_cache[k] = t
             return t
         if r["tagKind"] == "exact":
             lver = lver or (vinfo(tag, "digest-tag", tag, rejected) if img else None)

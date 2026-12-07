@@ -11,6 +11,7 @@
  * Only types are imported; the inventory comes from helper.py, which resolves drop-ins the way podman does.
  */
 
+import { normalizeImage } from './imageref';
 import type { Inventory, KeyOrigin, Unit } from './types';
 
 export const SECTION_FOR: Record<string, string> = {
@@ -159,19 +160,6 @@ export function pinTarget(u: Unit): { file: string; value: string } | { refuse: 
 
 /* ---------- updates ---------- */
 
-/* Fully qualified the way short-name resolution usually ends up (docker.io), as refs.py normalize_image */
-export function normalizeRef(name: string): string {
-    let n = name.split("@")[0];
-    const first = n.split("/")[0];
-    if (!n.includes("/") || !(first.includes(".") || first.includes(":") || first === "localhost"))
-        n = "docker.io/" + n;
-    if (n.startsWith("docker.io/") && n.split("/").length === 2)
-        n = "docker.io/library/" + n.slice("docker.io/".length);
-    if (!n.slice(n.lastIndexOf("/") + 1).includes(":"))
-        n += ":latest";
-    return n;
-}
-
 export interface Consumer { unit: string; service: string; active: boolean }
 export interface Destination { tag: string; pull: string; consumers: Consumer[] }
 
@@ -181,9 +169,9 @@ export function unitImage(u: Unit, inv: Inventory): string | null {
         return null;
     if (/\.(image|build)$/.test(u.image)) {
         const via = inv.units.find(o => o.file === u.image && (o.type === "image" || o.type === "build"));
-        return via?.image ? normalizeRef(via.image) : null;
+        return via?.image ? normalizeImage(via.image) : null;
     }
-    return normalizeRef(u.image);
+    return normalizeImage(u.image);
 }
 
 /* Every unit that runs a destination tag: enabled units whose effective image is it. A pull moves the tag for

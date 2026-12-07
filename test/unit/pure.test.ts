@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { tildify } from '../../src/lib/format.ts';
 import { normalizeImage, withTag } from '../../src/lib/imageref.ts';
 import { mountRows } from '../../src/lib/mounts.ts';
 import type { MountRow } from '../../src/lib/mounts.ts';
@@ -16,8 +17,9 @@ const mountTag = (r: MountRow) => {
     const source = r.source?.replace(/\.volume$/, "");
     return [kind, source, source && r.target ? "→" : null, r.target, r.readOnly ? "(ro)" : null].filter(Boolean).join(" ");
 };
+import { fileKind, maskLine } from '../../src/lib/secrets.ts';
 import type { ImageUpdate, Inventory, Unit, UpdatesReport } from '../../src/lib/types.ts';
-import { UnitText } from '../../src/lib/unitedit.ts';
+import { UnitText, envTokens } from '../../src/lib/unitedit.ts';
 import { classify, staleRefs } from '../../src/lib/updates.ts';
 
 const FOLDED = [
@@ -73,6 +75,35 @@ test("using an entry whose lines were already replaced throws", () => {
     assert.throws(() => t.setValue(e, "c"), /already changed/);
 });
 
+test("envTokens and maskLine follow systemd quoting (mid-word, single, double, unbalanced)", () => {
+    assert.deepEqual(
+        envTokens('DB_PASSWORD="hunter2" USER=alice').map(({ key, val, raw, unbalanced }) => ({ key, val, raw, unbalanced })),
+        [
+            { key: "DB_PASSWORD", val: "hunter2", raw: 'DB_PASSWORD="hunter2"', unbalanced: false },
+            { key: "USER", val: "alice", raw: "USER=alice", unbalanced: false },
+        ],
+    );
+    assert.deepEqual(
+        envTokens('DB_PASSWORD="my secret" \'API_KEY=tok en\' USER=bob').map(({ key, val, unbalanced }) => ({ key, val, unbalanced })),
+        [
+            { key: "DB_PASSWORD", val: "my secret", unbalanced: false },
+            { key: "API_KEY", val: "tok en", unbalanced: false },
+            { key: "USER", val: "bob", unbalanced: false },
+        ],
+    );
+    assert.deepEqual(
+        envTokens('DB_PASSWORD="unclosed secret').map(({ key, val, unbalanced }) => ({ key, val, unbalanced })),
+        [{ key: "DB_PASSWORD", val: "unclosed secret", unbalanced: true }],
+    );
+    assert.equal(maskLine('Environment=DB_PASSWORD="my secret" USER=alice', "unit"), "Environment=DB_PASSWORD=•••••••• USER=alice");
+    assert.equal(maskLine("Environment='PASSWORD=my secret' USER=alice", "unit"), "Environment='PASSWORD=••••••••' USER=alice");
+    assert.equal(maskLine('Environment="TOKEN=abc def"', "unit"), 'Environment="TOKEN=••••••••"');
+    assert.equal(maskLine('Environment=DB_PASSWORD="unclosed secret', "unit"), "Environment=DB_PASSWORD=••••••••");
+    assert.equal(maskLine('Environment=DB_PASSWORD="" USER=alice', "unit"), null);
+    assert.equal(fileKind("foo.artifact.before-edit-20261207T000000Z"), "unit");
+    assert.equal(fileKind("foo.artifact.disabled"), "unit");
+});
+
 test("normalizeImage matches refs.py normalize_image", () => {
     assert.equal(normalizeImage("postgres:16-alpine"), "docker.io/library/postgres:16-alpine");
     assert.equal(normalizeImage("louislam/uptime-kuma:2"), "docker.io/louislam/uptime-kuma:2");
@@ -80,7 +111,17 @@ test("normalizeImage matches refs.py normalize_image", () => {
     assert.equal(normalizeImage("ghcr.io/x/y"), "ghcr.io/x/y:latest");
     assert.equal(normalizeImage("host:5000/x"), "host:5000/x:latest");
     assert.equal(normalizeImage("localhost/x:1"), "localhost/x:1");
+    assert.equal(normalizeImage("$MY_IMAGE"), "$MY_IMAGE");
+    assert.equal(normalizeImage("app.image"), "app.image");
     assert.equal(withTag("getmeili/meilisearch:v1.55.1", "v1.56.1"), "getmeili/meilisearch:v1.56.1");
+});
+
+test("tildify shortens only on a path boundary", () => {
+    assert.equal(tildify("/home/ed/.config/containers/systemd", "/home/ed"), "~/.config/containers/systemd");
+    assert.equal(tildify("/home/ed", "/home/ed"), "~");
+    assert.equal(tildify("/home/edward/data", "/home/ed"), "/home/edward/data");
+    assert.equal(tildify("/etc/foo", "/"), "/etc/foo");
+    assert.equal(tildify("/var/data", ""), "/var/data");
 });
 
 

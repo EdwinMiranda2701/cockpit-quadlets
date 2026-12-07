@@ -22,7 +22,7 @@ import { EmptyStatePanel } from "cockpit-components-empty-state.tsx";
 import * as timeformat from 'timeformat';
 
 import { containerHealth, healthOf } from '../lib/backend';
-import { plural } from '../lib/format';
+import { plural, tildify } from '../lib/format';
 import { hardDeps, restartCascade, serviceIndex } from '../lib/graph';
 import { isService, portText, stackLabel, startLevels, unitHref } from '../lib/model';
 import type { Stack, UnitUpdate } from '../lib/model';
@@ -32,7 +32,7 @@ import type { Usage } from '../lib/usage';
 
 import { useActions } from './Actions';
 import { CheckList } from './Checks';
-import { FileModal } from './FileViews';
+import { FileModal, backupLabel } from './FileViews';
 import type { OpenFile } from './FileViews';
 import { VersionChange } from './Overview';
 import { Dot, HealthLabel, PageHeader, UnitLink, ago, useApp, useUnitAction } from './common';
@@ -300,7 +300,14 @@ const Files = ({ stack, onOpen }: { stack: Stack, onOpen: (f: OpenFile) => void 
             rows.push({
                 key: b.path,
                 label: b.label,
-                open: { path: b.path, title: `${u.file}: ${b.label}`, backupOf: u.path },
+                open: {
+                    path: b.path,
+                    title: `${u.file}: ${b.label}`,
+                    backupOf: u.path,
+                    ...u.writable && {
+                        onRestore: () => actions.restore(b.path, u.path, inv => [inv.units.find(x => x.path === u.path) ?? u], backupLabel(b)),
+                    },
+                },
                 indent: true,
                 ...(b.timestamp && { tag: <span className="quadlet-subtle">{shortDate(b.timestamp)}</span> }),
             });
@@ -402,7 +409,7 @@ export const StackPage = ({ stack, inventory, updates }: { stack: Stack, invento
                         title={stackLabel(stack.name)}
                         meta={<>
                             {summary.map(t => <React.Fragment key={String(t)}>{t} · </React.Fragment>)}
-                            <span className="quadlet-mono">{(stack.name ? `${inventory.quadletDir}/${stack.name}/` : inventory.quadletDir + "/").replace(inventory.home, "~")}</span>
+                            <span className="quadlet-mono">{tildify(stack.name ? `${inventory.quadletDir}/${stack.name}/` : inventory.quadletDir + "/", inventory.home)}</span>
                         </>}
                         actions={<>
                             {anyActive
