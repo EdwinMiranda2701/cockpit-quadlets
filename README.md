@@ -50,7 +50,7 @@ make rpm-el               # builds both EL9 and EL10 RPMs
 
 ## Releasing updates
 
-Tagging and pushing a version runs `.github/workflows/release.yml`, which runs tests, builds EL9 and EL10 RPMs, signs them (when `GPG_PRIVATE_KEY` is configured), publishes a GitHub Release, and updates the GitHub Pages DNF repository:
+Tagging and pushing a version runs `.github/workflows/release.yml`, which runs tests, builds EL9 and EL10 RPMs, signs them (when `GPG_PRIVATE_KEY` is configured), and publishes a GitHub Release. When it succeeds, `.github/workflows/pages.yml` automatically rebuilds and deploys the GitHub Pages DNF repository:
 
 ```sh
 git tag -a 1.3.0 -m 1.3.0
@@ -65,7 +65,7 @@ git push origin 1.3.0
    gpg --quick-generate-key "cockpit-quadlets release signing" rsa4096 sign 2y
    gpg --armor --export-secret-keys "cockpit-quadlets release signing" | gh secret set GPG_PRIVATE_KEY
    ```
-   (If you add or rotate the key later, trigger **Actions → Release & DNF Repo → Run workflow** to re-sign and redeploy the repository without cutting a new tag.)
+   (If you add or rotate the key later, trigger **Actions → Publish DNF Repo → Run workflow** to re-sign and redeploy the repository without cutting a new tag.)
 
 ## Development
 

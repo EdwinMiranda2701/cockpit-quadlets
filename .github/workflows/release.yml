@@ -1,11 +1,10 @@
-name: Release & DNF Repo
+name: Release
 
 on:
   push:
     tags:
       - "v*"
       - "[0-9]*.[0-9]*"
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +12,6 @@ permissions:
 jobs:
   checks:
     name: Build, lint, and unit tests
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +42,6 @@ jobs:
 
   build:
     name: Build EL9 & EL10 RPMs
-    if: github.event_name == 'push'
     needs: checks
     runs-on: ubuntu-latest
     steps:
@@ -103,7 +100,6 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -127,162 +123,3 @@ jobs:
               --title "$TAG" \
               --generate-notes
           fi
-
-  pages:
-    name: Publish DNF repo to GitHub Pages
-    if: |
-      always() &&
-      !cancelled() &&
-      (
-        (github.event_name == 'push' && needs.release.result == 'success') ||
-        github.event_name == 'workflow_dispatch'
-      )
-    needs: [release]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    concurrency:
-      group: pages
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-
-      - name: Download RPMs from recent GitHub Releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          mkdir -p site/el9 site/el10
-          TAGS="$(gh release list --limit 10 --json tagName,isDraft,isPrerelease \
-            --jq '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName')"
-          if [[ "${GITHUB_EVENT_NAME}" == "push" ]] && ! printf '%s\n' "$TAGS" | grep -Fxq "${GITHUB_REF_NAME}"; then
-            TAGS="$(printf '%s\n%s\n' "${GITHUB_REF_NAME}" "$TAGS")"
-          fi
-          if [[ -z "$TAGS" ]]; then
-            echo "No published GitHub Releases found yet." >&2
-            exit 1
-          fi
-          LATEST_TAG="$(printf '%s\n' "$TAGS" | head -n 1)"
-          echo "LATEST_TAG=$LATEST_TAG" >> "$GITHUB_ENV"
-
-          while IFS= read -r tag; do
-            [[ -z "$tag" ]] && continue
-            echo "Fetching RPMs for release $tag..."
-            gh release download "$tag" --pattern '*.el9.noarch.rpm' --dir site/el9 --clobber || true
-            gh release download "$tag" --pattern '*.el10.noarch.rpm' --dir site/el10 --clobber || true
-          done <<< "$TAGS"
-
-          ls -la site/el9 site/el10
-
-      - name: Build EL9 and EL10 DNF repository metadata
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-        run: |
-          docker run --rm \
-            -v "$PWD:/work" \
-            -w /work \
-            -e GPG_PRIVATE_KEY \
-            -e GPG_PASSPHRASE \
-            -e EXPORT_PUBKEY_PATH=/work/site/RPM-GPG-KEY-cockpit-quadlets \
-            docker.io/rockylinux/rockylinux:9 \
-            bash /work/packaging/repo/build-repo.sh /work/site/el9
-
-          docker run --rm \
-            -v "$PWD:/work" \
-            -w /work \
-            -e GPG_PRIVATE_KEY \
-            -e GPG_PASSPHRASE \
-            docker.io/rockylinux/rockylinux:10 \
-            bash /work/packaging/repo/build-repo.sh /work/site/el10
-
-          if [[ -n "$GPG_PRIVATE_KEY" ]]; then
-            echo "GPG_ENABLED=true" >> "$GITHUB_ENV"
-          else
-            echo "GPG_ENABLED=false" >> "$GITHUB_ENV"
-          fi
-
-      - name: Generate .repo file and index page
-        env:
-          OWNER: ${{ github.repository_owner }}
-          REPO: ${{ github.event.repository.name }}
-        run: |
-          OWNER_LOWER="${OWNER,,}"
-          BASE_URL="https://${OWNER_LOWER}.github.io/${REPO}"
-
-          if [[ "$GPG_ENABLED" == "true" ]]; then
-            cat > site/cockpit-quadlets.repo <<EOF
-          [cockpit-quadlets]
-          name=Cockpit Quadlets (EL\$releasever)
-          baseurl=${BASE_URL}/el\$releasever/
-          enabled=1
-          gpgcheck=1
-          repo_gpgcheck=1
-          gpgkey=${BASE_URL}/RPM-GPG-KEY-cockpit-quadlets
-          EOF
-            GPG_LINE="<li><a href=\"RPM-GPG-KEY-cockpit-quadlets\">RPM-GPG-KEY-cockpit-quadlets</a> (GPG public key)</li>"
-          else
-            cat > site/cockpit-quadlets.repo <<EOF
-          [cockpit-quadlets]
-          name=Cockpit Quadlets (EL\$releasever)
-          baseurl=${BASE_URL}/el\$releasever/
-          enabled=1
-          gpgcheck=0
-          EOF
-            GPG_LINE="<li><em>Unsigned repository (configure <code>GPG_PRIVATE_KEY</code> secret to enable GPG signing)</em></li>"
-            {
-              echo "### Unsigned DNF repository notice"
-              echo "Add a \`GPG_PRIVATE_KEY\` secret (and optional \`GPG_PASSPHRASE\`) in **Settings → Secrets and variables → Actions**, then re-run this workflow via **Run workflow** to sign packages and repo metadata."
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-          cat > site/index.html <<EOF
-          <!doctype html>
-          <html lang="en">
-          <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>cockpit-quadlets RPM repository</title>
-            <style>
-              body { font-family: system-ui, -apple-system, sans-serif; max-width: 780px; margin: 2.5rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2328; }
-              pre { background: #f6f8fa; padding: 1rem; border-radius: 6px; overflow-x: auto; }
-              code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-            </style>
-          </head>
-          <body>
-            <h1>cockpit-quadlets DNF Repository</h1>
-            <p>RPM repository for Rocky Linux / AlmaLinux / RHEL <strong>9</strong> and <strong>10</strong>. Latest release: <code>${LATEST_TAG}</code>.</p>
-
-            <h2>Install</h2>
-            <pre><code>sudo curl -fsSL ${BASE_URL}/cockpit-quadlets.repo -o /etc/yum.repos.d/cockpit-quadlets.repo
-          sudo dnf install -y cockpit-quadlets</code></pre>
-
-            <h2>Upgrade</h2>
-            <pre><code>sudo dnf upgrade -y cockpit-quadlets</code></pre>
-
-            <h2>Files</h2>
-            <ul>
-              <li><a href="cockpit-quadlets.repo">cockpit-quadlets.repo</a></li>
-              ${GPG_LINE}
-              <li><a href="https://github.com/${OWNER}/${REPO}/releases">GitHub Releases</a></li>
-            </ul>
-          </body>
-          </html>
-          EOF
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
