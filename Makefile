@@ -1,7 +1,7 @@
 # extract name from package.json
 PACKAGE_NAME := $(shell awk '/"name":/ {gsub(/[",]/, "", $$2); print $$2}' package.json)
 RPM_NAME := cockpit-$(PACKAGE_NAME)
-VERSION := $(shell T=$$(git describe 2>/dev/null) || T=1; echo $$T | tr '-' '.')
+VERSION := $(shell T=$$(git describe --tags 2>/dev/null) || T=1; echo $${T#v} | tr '-' '.')
 ifeq ($(TEST_OS),)
 TEST_OS = centos-9-stream
 endif
@@ -162,19 +162,32 @@ rpm: $(TARFILE) $(NODE_CACHE) $(SPEC)
 	rm -r "`pwd`/rpmbuild"
 	rm -r "`pwd`/output" "`pwd`/build"
 
-# EL9 RPM (Rocky, Alma, RHEL 9), built in a Rocky 9 container so nothing depends on this host's distro.
-# The version comes from `git describe`: tag a release (git tag -a 0.2 -m 0.2) so dnf sees it as newer.
+# EL9 / EL10 RPMs (Rocky, Alma, RHEL 9 & 10), built in Rocky Linux containers so nothing depends on this host's distro.
+# The version comes from `git describe --tags`: tag a release (e.g. git tag -a 1.3.0 -m 1.3.0) so dnf sees it as newer.
+CONTAINER_RUNTIME ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
+CONTAINER_MOUNT_OPTS ?= $(if $(filter podman,$(CONTAINER_RUNTIME)),:Z,)
 EL9_IMAGE ?= docker.io/rockylinux/rockylinux:9
-rpm-el9: $(TARFILE) $(NODE_CACHE) $(SPEC)
-	rm -rf el9-build && mkdir el9-build
-	cp $(TARFILE) $(NODE_CACHE) $(SPEC) el9-build/
-	podman run --rm -v "`pwd`/el9-build":/src:Z $(EL9_IMAGE) bash -ec '\
+EL10_IMAGE ?= docker.io/rockylinux/rockylinux:10
+
+define build_el_rpm
+	rm -rf el$(1)-build && mkdir el$(1)-build
+	cp $(TARFILE) $(NODE_CACHE) $(SPEC) el$(1)-build/
+	$(CONTAINER_RUNTIME) run --rm -v "`pwd`/el$(1)-build":/src$(CONTAINER_MOUNT_OPTS) $(2) bash -ec '\
 	  dnf -y -q install rpm-build make libappstream-glib >/dev/null; \
 	  rpmbuild -bb --define "_topdir /tmp/rpm" --define "_sourcedir /src" --define "_rpmdir /src" \
 	    --define "_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm" /src/$(SPEC)'
-	mv el9-build/*.el9.noarch.rpm .
-	rm -rf el9-build
-	@ls -1 $(RPM_NAME)-$(VERSION)-*.el9.noarch.rpm
+	mv el$(1)-build/*.el$(1).noarch.rpm .
+	rm -rf el$(1)-build
+	@ls -1 $(RPM_NAME)-$(VERSION)-*.el$(1).noarch.rpm
+endef
+
+rpm-el9: $(TARFILE) $(NODE_CACHE) $(SPEC)
+	$(call build_el_rpm,9,$(EL9_IMAGE))
+
+rpm-el10: $(TARFILE) $(NODE_CACHE) $(SPEC)
+	$(call build_el_rpm,10,$(EL10_IMAGE))
+
+rpm-el: rpm-el9 rpm-el10
 
 # build a VM with locally built distro pkgs installed
 # disable networking, VM images have mock/pbuilder with the common build dependencies pre-installed
@@ -223,4 +236,4 @@ $(NODE_MODULES_TEST): package.json
 	for _ in `seq 3`; do timeout 10m env -u NODE_ENV npm install --ignore-scripts && exit 0; done; exit 1
 	env -u NODE_ENV npm prune
 
-.PHONY: all clean install devel-install devel-uninstall print-version dist node-cache rpm prepare-check check unit-check vm print-vm
+.PHONY: all clean install devel-install devel-uninstall print-version dist node-cache rpm rpm-el9 rpm-el10 rpm-el prepare-check check unit-check vm print-vm

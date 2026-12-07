@@ -20,16 +20,52 @@ A Cockpit plugin for managing rootless Podman quadlets: `.container`, `.pod`, `.
 
 ## Installing
 
-On EL9 (Rocky, Alma, RHEL 9), build and install the RPM:
+### From the DNF repository (Rocky / Alma / RHEL 9 & 10)
+
+Add the repository once on each server and install:
 
 ```sh
-git tag -a 1.3 -m 1.3     # optional: version comes from `git describe`
-make rpm-el9              # builds cockpit-quadlets-<version>-1.el9.noarch.rpm in a Rocky 9 container
-scp cockpit-quadlets-*.el9.noarch.rpm server:/tmp/
-ssh -t server sudo dnf install /tmp/cockpit-quadlets-<version>-1.el9.noarch.rpm
+sudo curl -fsSL https://edwinmiranda2701.github.io/cockpit-quadlets/cockpit-quadlets.repo \
+  -o /etc/yum.repos.d/cockpit-quadlets.repo
+sudo dnf install -y cockpit-quadlets
 ```
 
-Log out of Cockpit and back in so it picks up the new manifest. **Quadlets** appears in the sidebar for every user. Upgrade with the same `dnf install` command, or remove with `sudo dnf remove cockpit-quadlets`.
+Log out of Cockpit and back in so it picks up the new manifest. **Quadlets** appears in the sidebar for every user.
+
+Upgrade servers at any time with:
+
+```sh
+sudo dnf upgrade -y cockpit-quadlets
+```
+
+(Updates also appear in `dnf upgrade`, `dnf-automatic`, and Cockpit's **Software Updates** page.) Remove with `sudo dnf remove cockpit-quadlets`.
+
+### Building an RPM locally
+
+```sh
+make rpm-el9              # builds cockpit-quadlets-<version>-1.el9.noarch.rpm in a Rocky 9 container
+make rpm-el10             # builds cockpit-quadlets-<version>-1.el10.noarch.rpm in a Rocky 10 container
+make rpm-el               # builds both EL9 and EL10 RPMs
+```
+
+## Releasing updates
+
+Tagging and pushing a version runs `.github/workflows/release.yml`, which runs tests, builds EL9 and EL10 RPMs, signs them (when `GPG_PRIVATE_KEY` is configured), publishes a GitHub Release, and updates the GitHub Pages DNF repository:
+
+```sh
+git tag -a 1.3.0 -m 1.3.0
+git push origin 1.3.0
+```
+
+### One-time repository setup on GitHub
+
+1. **Enable GitHub Pages:** in **Settings → Pages**, set **Source** to **GitHub Actions**.
+2. **Enable GPG signing (recommended):** generate a dedicated RSA-4096 signing key and store the armored private key as a repository secret named `GPG_PRIVATE_KEY` (plus optional `GPG_PASSPHRASE` if you set a passphrase):
+   ```sh
+   gpg --quick-generate-key "cockpit-quadlets release signing" rsa4096 sign 2y
+   gpg --armor --export-secret-keys "cockpit-quadlets release signing" | gh secret set GPG_PRIVATE_KEY
+   ```
+   (If you add or rotate the key later, trigger **Actions → Release & DNF Repo → Run workflow** to re-sign and redeploy the repository without cutting a new tag.)
 
 ## Development
 

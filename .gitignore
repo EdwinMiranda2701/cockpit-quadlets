@@ -12,6 +12,7 @@ runtime-npm-modules.txt
 *.pot
 # packaging output
 el9-build/
+el10-build/
 *.tar.xz
 *.rpm
 cockpit-quadlets.spec
